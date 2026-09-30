@@ -1,9 +1,32 @@
+import type { Editor } from "@vizel/core";
+
 interface FMKSession {
   session_id: Uint8Array;
 }
 
 interface FMKAuth {
   login: (username: string, password: string) => Promise<FMKSession | LoginError>;
+  register: (name: string, username: string, password: string) => Promise<void>;
+}
+
+interface FMKNewUserEncryptionDataRaw {
+  authHash: Uint8Array;
+  kdf_salt: Uint8Array;
+  encrypted_master_key: Uint8Array;
+  encrypted_master_key_iv: Uint8Array;
+  pub_key_x25519: Uint8Array;
+  encrypted_priv_key: Uint8Array;
+  encrypted_priv_key_iv: Uint8Array;
+}
+
+interface FMKNewUserEncryptionDataEncoded {
+  authHash: string;
+  kdf_salt: string;
+  encrypted_master_key: string;
+  encrypted_master_key_iv: string;
+  pub_key_x25519: string;
+  encrypted_priv_key: string;
+  encrypted_priv_key_iv: string;
 }
 
 interface LoginError {
@@ -37,9 +60,10 @@ interface FMKCore {
 
 declare global {
   interface Window {
+    editor: Editor;
     FMK: FMKCore;
     initFMK: () => void;
   }
 }
 
-export { FMKSession, LoginError };
+export { FMKNewUserEncryptionDataEncoded, FMKNewUserEncryptionDataRaw, FMKSession, LoginError };
