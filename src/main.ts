@@ -4,6 +4,7 @@ import { createApp } from "vue";
 // import App from './App.vue'
 import "@/lib/FMK";
 import LoginPage from "./pages/LoginPage.vue";
+import "./root.css";
 import router from "./router";
 
 // const app = createApp(App)
