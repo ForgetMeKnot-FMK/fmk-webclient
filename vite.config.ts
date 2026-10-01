@@ -16,4 +16,7 @@ export default defineConfig({
   optimizeDeps: {
     include: ["libsodium-wrappers-sumo"],
   },
+  server: {
+    allowedHosts: [],
+  },
 });

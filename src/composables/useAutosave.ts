@@ -7,6 +7,7 @@ import {
   type KnotAttributesData,
   type KnotMeta,
 } from "@/lib/knotCrypto";
+import { useKnotsStore } from "@/stores/knots";
 import { useSessionStore } from "@/stores/session";
 import type { Knot } from "@/types/globals";
 import { getVizelMarkdown, type Editor } from "@vizel/core";
@@ -51,6 +52,7 @@ export function useAutosave(
   // Vizel attaches getMarkdown() on the editor's "create" event, so wait for it
   const ready = ref(false);
   const session = useSessionStore();
+  const knots = useKnotsStore();
   watch(
     editor,
     (e, _, onCleanup) => {
@@ -134,6 +136,20 @@ export function useAutosave(
     return res;
   }
 
+  // Keep the index card and the open-knot cache in step with what was just saved
+  function syncStore(id: string, savedDoc: Knot) {
+    const a = JSON.parse(lastSavedAttributes.value ?? "{}") as KnotAttributesData;
+    knots.upsertCard({ ...a, id, updatedAt: Date.now() });
+    knots.remember(id, {
+      markdown: lastSaved.value ?? "",
+      initial: {
+        doc: savedDoc,
+        knotKey,
+        meta: { color: a.color, pinned: a.pinned, pinOrder: a.pinOrder },
+      },
+    });
+  }
+
   // Saves run one at a time; each checks for redundancy when it starts
   let queue = Promise.resolve();
   type SaveJob = {
@@ -168,6 +184,8 @@ export function useAutosave(
           lastSavedAttributes.value = job.attrsJson;
         }
         failed.value = false;
+        if (id && doc.value && attributesCreated && lastSaved.value !== null)
+          syncStore(id, doc.value);
       } catch {
         failed.value = true; // retried on the next trigger
       } finally {

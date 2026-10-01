@@ -2,15 +2,14 @@
 import ThemePicker from "@/components/ThemePicker.vue";
 import { useSessionStore } from "@/stores/session";
 import { useRouter } from "vue-router";
+import { useKnotsStore } from "./stores/knots";
 
 const homeRoute: string = "/home";
 
 const session = useSessionStore();
 const router = useRouter();
 
-const links = [
-  { to: "/editor", label: "Editor" },
-  ...(session.isLoggedIn
+const links = (session.isLoggedIn
     ? [
         { to: "/knots", label: "Knots" },
         { to: "/editor", label: "Editor" },
@@ -18,10 +17,11 @@ const links = [
     : [
         { to: "/login", label: "Login" },
         { to: "/register", label: "Register" },
-      ]),
-];
+      ]);
 function logout() {
   session.logout(); // clears the session cookie and master key
+  // App.vue logout(): drop decrypted data from memory
+  useKnotsStore().clear();
   router.push("/login");
 }
 </script>
@@ -31,7 +31,7 @@ function logout() {
     <div class="navbar bg-base-200">
       <div class="flex-1">
         <RouterLink :to="homeRoute">
-          <span class="text-lg font-semibold px-2">FMK</span>
+          <span class="text-lg font-semibold px-2">ForgetMeKnot</span>
         </RouterLink>
       </div>
       <div class="flex-none flex items-center gap-2">

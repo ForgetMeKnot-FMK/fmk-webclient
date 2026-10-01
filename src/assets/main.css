@@ -4,6 +4,11 @@
   themes: all;
 }
 
+::view-transition-group(*) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 /* Map Vizel's theme variables to the active DaisyUI theme */
 body {
   --vizel-primary: var(--color-primary);

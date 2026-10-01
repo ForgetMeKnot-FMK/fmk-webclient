@@ -5,7 +5,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
 const SESSION_COOKIE = "session";
-const COOKIE_OPTIONS = { path: "/", secure: true, sameSite: "strict" } as const; // no expiry: cleared when the browser closes
+const COOKIE_OPTIONS = { path: "/", secure: false, sameSite: "strict" } as const; // no expiry: cleared when the browser closes
 
 export const useSessionStore = defineStore("session", () => {
   // Requires `await sodium.ready` before the store is used (see main.ts)

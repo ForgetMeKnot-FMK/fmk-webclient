@@ -27,7 +27,12 @@ const lines = (md: string) => md.split("\n").filter((l) => l.trim());
 // Title = first non-empty line, without heading markers
 export const titleOf = (md: string) => (lines(md)[0] ?? "").replace(/^#+\s*/, "").slice(0, 200);
 // Preview = the text after the title, for list cards
-export const previewOf = (md: string) => lines(md).slice(1).join("\n").slice(0, 300);
+export const previewOf = (md: string) =>
+  lines(md)
+    .slice(1)
+    .join("\n")
+    .replace(/^#+\s*/, "")
+    .slice(0, 300);
 
 // XChaCha20-Poly1305 with a random nonce; `ad` binds the ciphertext to its field
 export function seal(plain: string | Uint8Array, key: Uint8Array, ad: string) {

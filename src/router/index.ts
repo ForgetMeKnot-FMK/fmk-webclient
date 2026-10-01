@@ -1,4 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
+// router/index.ts
+import { installViewTransitions } from "@/lib/viewTransitions";
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -31,7 +33,7 @@ const router = createRouter({
 
 import { useSessionStore } from "@/stores/session";
 
-// in routes:
+installViewTransitions(router); // after createRouter(...)
 
 // after createRouter(...):
 router.beforeEach((to) => {

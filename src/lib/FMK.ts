@@ -8,7 +8,7 @@ import type {
 import sodium from "libsodium-wrappers-sumo";
 
 const FMK = (() => {
-  const API_BASE_URL: string = "http://localhost:8000/api/v1";
+  const API_URL: string = `${import.meta.env.VITE_API_BASE_URL}/api/v1`;
 
   const b64enc = (bytes: Uint8Array) => {
     return sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
@@ -23,7 +23,7 @@ const FMK = (() => {
     return sodium.from_base64(encodedString, sodium.base64_variants.URLSAFE_NO_PADDING);
   };
   const apiRequest = (endpoint: string, payload: object) => {
-    return fetch(`${API_BASE_URL}${endpoint}`, {
+    return fetch(`${API_URL}${endpoint}`, {
       method: "POST",
       headers: {
         Accept: "application/json",
@@ -348,7 +348,7 @@ const FMK = (() => {
     b64dec,
     b64dec_urlsafe,
     api: {
-      BASE_URL: API_BASE_URL,
+      BASE_URL: API_URL,
       req: apiRequest,
     },
     auth: {

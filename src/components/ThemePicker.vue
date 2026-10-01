@@ -38,7 +38,7 @@ const themes = [
   "abyss",
   "silk",
 ];
-const defaultTheme: string = "luxury";
+const defaultTheme: string = "bumblebee";
 const current = ref(defaultTheme);
 </script>
 
@@ -58,7 +58,7 @@ const current = ref(defaultTheme);
     </div>
     <ul
       tabindex="0"
-      class="dropdown-content bg-base-300 rounded-box z-1 w-52 p-2 shadow-2xl max-h-96 overflow-y-auto"
+      class="dropdown-content bg-base-300 rounded-box z-30 w-52 p-2 shadow-2xl max-h-96 overflow-y-auto"
     >
       <li v-for="t in themes" :key="t">
         <input
