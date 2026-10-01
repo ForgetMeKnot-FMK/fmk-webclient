@@ -11,7 +11,10 @@ const router = useRouter();
 const links = [
   { to: "/editor", label: "Editor" },
   ...(session.isLoggedIn
-    ? []
+    ? [
+        { to: "/knots", label: "Knots" },
+        { to: "/editor", label: "Editor" },
+      ]
     : [
         { to: "/login", label: "Login" },
         { to: "/register", label: "Register" },

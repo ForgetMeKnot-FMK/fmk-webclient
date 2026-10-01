@@ -14,6 +14,18 @@ const router = createRouter({
       component: () => import("@/pages/EditorView.vue"),
       meta: { requiresAuth: true },
     },
+    {
+      path: "/knots",
+      name: "knots",
+      component: () => import("@/pages/KnotIndexView.vue"),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: "/editor/:id?",
+      name: "editor",
+      component: () => import("@/pages/EditorView.vue"),
+      meta: { requiresAuth: true },
+    },
   ],
 });
 

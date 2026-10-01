@@ -1,4 +1,12 @@
-import { FMK } from "@/lib/FMK";
+import { KNOT_URL } from "@/lib/api";
+import {
+  DEFAULT_META,
+  previewOf,
+  seal,
+  titleOf,
+  type KnotAttributesData,
+  type KnotMeta,
+} from "@/lib/knotCrypto";
 import { useSessionStore } from "@/stores/session";
 import type { Knot } from "@/types/globals";
 import { getVizelMarkdown, type Editor } from "@vizel/core";
@@ -16,7 +24,6 @@ import sodium from "libsodium-wrappers-sumo";
 import { computed, ref, watch, type Ref } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 
-const SAVE_URL = "http://localhost:8000/api/v1/knot";
 const INTERVAL_MS = 10_000;
 const TYPING_IDLE_MS = 1_000;
 
@@ -29,34 +36,16 @@ type KnotPayload = {
   encrypted_title_iv: string;
 };
 
-// XChaCha20-Poly1305 with a random nonce; `ad` binds the ciphertext to its field
-function seal(plain: string | Uint8Array, key: Uint8Array, ad: string) {
-  const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
-  const data = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, ad, null, nonce, key);
-  return { data: FMK.b64enc(data), iv: FMK.b64enc(nonce) };
-}
-
-const lines = (md: string) => md.split("\n").filter((l) => l.trim());
-// Title = first non-empty line, without heading markers
-const titleOf = (md: string) => (lines(md)[0] ?? "").replace(/^#+\s*/, "").slice(0, 200);
-// Preview = the text after the title, for list cards
-const previewOf = (md: string) => lines(md).slice(1).join("\n").slice(0, 300);
-
-// User-controlled attributes (UI comes later)
-export type KnotMeta = {
-  color: string | null;
-  pinned: boolean;
-  pinOrder: number | null;
-};
-
-// Client-only JSON, encrypted under the master key into knot_attributes.data
-export type KnotAttributesData = KnotMeta & { title: string; preview: string };
-
 type KnotAttributesPayload = { data: string; data_iv: string };
+
+// State of an existing knot, when the editor opens one
+// meta is null when the knot has no attributes row yet
+export type AutosaveInitial = { doc: Knot; knotKey: Uint8Array; meta: KnotMeta | null };
 
 export function useAutosave(
   editor: Readonly<Ref<Editor | null>>,
   container: MaybeComputedElementRef,
+  initial?: AutosaveInitial,
 ) {
   // Current editor contents as Markdown
   // Vizel attaches getMarkdown() on the editor's "create" event, so wait for it
@@ -80,11 +69,11 @@ export function useAutosave(
     () => (tick.value, ready.value && editor.value ? getVizelMarkdown(editor.value) : ""),
   );
 
-  // Server-side doc; null until the first successful POST. Fresh on every mount.
-  const doc = ref<Knot | null>(null);
+  // Server-side doc; null for new knots until the first successful POST
+  const doc = ref<Knot | null>(initial?.doc ?? null);
 
   // Attributes row: created (POST) once the knot exists, then updated (PUT)
-  const meta = ref<KnotMeta>({ color: null, pinned: false, pinOrder: null });
+  const meta = ref<KnotMeta>({ ...(initial?.meta ?? DEFAULT_META) });
   const attributes = computed(
     (): KnotAttributesData => ({
       ...meta.value,
@@ -92,11 +81,11 @@ export function useAutosave(
       preview: previewOf(markdown.value),
     }),
   );
-  let attributesCreated = false;
+  let attributesCreated = !!initial?.meta;
   const lastSavedAttributes = ref<string | null>(null);
 
-  // Per-doc encryption key: fresh on every mount, like the doc itself
-  const knotKey = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
+  // Per-knot encryption key: the existing one, or fresh for a new knot
+  const knotKey = initial?.knotKey ?? sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
 
   const lastSaved = ref<string | null>(null);
   const saving = ref(false);
@@ -165,7 +154,7 @@ export function useAutosave(
         if (knotDue) {
           // New docs are created with POST; once we have an id, update with PUT
           const res = await send(
-            id0 ? `${SAVE_URL}/${id0}` : SAVE_URL,
+            id0 ? `${KNOT_URL}/${id0}` : KNOT_URL,
             id0 ? "PUT" : "POST",
             job.knot,
           );
@@ -174,7 +163,7 @@ export function useAutosave(
         }
         const id = doc.value?.id;
         if (id && (!attributesCreated || job.attrsJson !== lastSavedAttributes.value)) {
-          await send(`${SAVE_URL}/${id}/attr`, attributesCreated ? "PUT" : "POST", job.attrs);
+          await send(`${KNOT_URL}/${id}/attr`, attributesCreated ? "PUT" : "POST", job.attrs);
           attributesCreated = true;
           lastSavedAttributes.value = job.attrsJson;
         }
