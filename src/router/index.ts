@@ -8,7 +8,24 @@ const router = createRouter({
     { path: "/editor", name: "editor", component: () => import("@/pages/EditorView.vue") },
     { path: "/login", name: "login", component: () => import("@/pages/LoginView.vue") },
     { path: "/register", name: "register", component: () => import("@/pages/RegisterView.vue") },
+    {
+      path: "/editor",
+      name: "editor",
+      component: () => import("@/pages/EditorView.vue"),
+      meta: { requiresAuth: true },
+    },
   ],
+});
+
+import { useSessionStore } from "@/stores/session";
+
+// in routes:
+
+// after createRouter(...):
+router.beforeEach((to) => {
+  if (to.meta.requiresAuth && !useSessionStore().isLoggedIn) {
+    return { path: "/login", query: { redirect: to.fullPath } };
+  }
 });
 
 export default router;

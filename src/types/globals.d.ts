@@ -30,6 +30,19 @@ interface FMKNewUserEncryptionDataEncoded {
   encrypted_priv_key_iv: string;
 }
 
+// Knot (document) as returned by the server; []byte fields arrive base64-encoded
+interface Knot {
+  id: string;
+  owner_id: string;
+  encrypted_content: string;
+  encrypted_content_iv: string;
+  wrapped_knot_key: string;
+  wrapped_knot_key_iv: string;
+  encrypted_title: string;
+  encrypted_title_iv: string;
+  key_version: number;
+}
+
 interface LoginError {
   message: string;
 }
@@ -72,4 +85,11 @@ declare global {
   }
 }
 
-export { FMKNewUserEncryptionDataEncoded, FMKNewUserEncryptionDataRaw, FMKSession, LoginError };
+export {
+  FMKNewUserEncryptionDataEncoded,
+  FMKNewUserEncryptionDataRaw,
+  FMKSession,
+  Knot,
+  LoginError
+};
+

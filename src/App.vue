@@ -1,13 +1,26 @@
 <script setup lang="ts">
 import ThemePicker from "@/components/ThemePicker.vue";
+import { useSessionStore } from "@/stores/session";
+import { useRouter } from "vue-router";
 
 const homeRoute: string = "/home";
 
+const session = useSessionStore();
+const router = useRouter();
+
 const links = [
   { to: "/editor", label: "Editor" },
-  { to: "/login", label: "Login" },
-  { to: "/register", label: "Register" },
+  ...(session.isLoggedIn
+    ? []
+    : [
+        { to: "/login", label: "Login" },
+        { to: "/register", label: "Register" },
+      ]),
 ];
+function logout() {
+  session.logout(); // clears the session cookie and master key
+  router.push("/login");
+}
 </script>
 
 <template>
@@ -29,6 +42,9 @@ const links = [
           >
             {{ l.label }}
           </RouterLink>
+          <button v-if="session.isLoggedIn" class="btn btn-ghost btn-sm" @click="logout">
+            Logout
+          </button>
         </nav>
         <ThemePicker />
       </div>

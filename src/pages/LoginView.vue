@@ -2,20 +2,26 @@
 import { useSessionStore } from "@/stores/session";
 import type { FMKSession } from "@/types/globals";
 import { ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 
 const username = ref("");
 const password = ref("");
 const session = useSessionStore();
-async function login(): Promise<void> {
+
+const route = useRoute();
+const router = useRouter();
+router.push((route.query.redirect as string) ?? "/editor");
+
+async function login() {
   const loginResponse = await window.FMK.auth.login(username.value, password.value);
   if ("message" in loginResponse) {
     console.error("Login failure:", loginResponse.message);
-    return Promise.reject();
+    return;
   }
   const fmkSession = loginResponse as FMKSession;
   session.setMasterKey(fmkSession.master_key);
   session.setSession(fmkSession.session_id);
-  return Promise.resolve();
+  router.push((route.query.redirect as string) ?? "/editor");
 }
 </script>
 
