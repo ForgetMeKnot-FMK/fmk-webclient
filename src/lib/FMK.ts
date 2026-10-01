@@ -1,3 +1,4 @@
+import { useSessionStore } from "@/stores/session";
 import type {
   FMKNewUserEncryptionDataEncoded,
   FMKNewUserEncryptionDataRaw,
@@ -6,15 +7,20 @@ import type {
 } from "@/types/globals";
 import sodium from "libsodium-wrappers-sumo";
 
-await sodium.ready;
-
-(() => {
+const FMK = (() => {
   const API_BASE_URL: string = "http://localhost:8000/api/v1";
-  const b64enc = (bytes: Uint8Array<ArrayBufferLike>) => {
+
+  const b64enc = (bytes: Uint8Array) => {
     return sodium.to_base64(bytes, sodium.base64_variants.ORIGINAL);
+  };
+  const b64enc_urlsafe = (bytes: Uint8Array) => {
+    return sodium.to_base64(bytes, sodium.base64_variants.URLSAFE_NO_PADDING);
   };
   const b64dec = (encodedString: string) => {
     return sodium.from_base64(encodedString as string, sodium.base64_variants.ORIGINAL);
+  };
+  const b64dec_urlsafe = (encodedString: string) => {
+    return sodium.from_base64(encodedString, sodium.base64_variants.URLSAFE_NO_PADDING);
   };
   const apiRequest = (endpoint: string, payload: object) => {
     return fetch(`${API_BASE_URL}${endpoint}`, {
@@ -117,16 +123,23 @@ await sodium.ready;
       stretchedKEK,
     );
 
+    const master_key = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+      null,
+      b64dec(loginResponse.encrypted_master_key),
+      null,
+      b64dec(loginResponse.encrypted_master_key_iv),
+      stretchedKEK,
+    );
+
     const unsealed_session_id: Uint8Array = sodium.crypto_box_seal_open(
       window.FMK.b64dec(loginResponse.sealed_session_id),
       b64dec(loginResponse.pub_key_x25519),
       priv_key_x25519,
     );
 
-    // TODO: Store this as a cookie with:
-    // `HttpOnly, Secure, SameSite=Lax (or Strict), and Path=/
     return Promise.resolve({
       session_id: unsealed_session_id,
+      master_key,
     } as FMKSession);
   };
 
@@ -297,9 +310,43 @@ await sodium.ready;
     return authHash;
   };
 
+  const encryptString = (payload: string) => {
+    const session = useSessionStore();
+    const iv: Uint8Array = sodium.randombytes_buf(
+      sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
+    );
+    const masterKey = session.masterKey as Uint8Array;
+    const data: Uint8Array = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+      payload,
+      null,
+      null,
+      iv,
+      masterKey,
+    );
+
+    return {
+      data,
+      iv,
+    };
+  };
+  const decryptString = (data: Uint8Array, iv: Uint8Array): string => {
+    const session = useSessionStore();
+    const masterKey = session.masterKey as Uint8Array;
+    const payload = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+      null,
+      data,
+      null,
+      iv,
+      masterKey,
+    );
+    return new TextDecoder().decode(payload);
+  };
+
   window.FMK = {
     b64enc,
+    b64enc_urlsafe,
     b64dec,
+    b64dec_urlsafe,
     api: {
       BASE_URL: API_BASE_URL,
       req: apiRequest,
@@ -311,7 +358,12 @@ await sodium.ready;
     crypto: {
       generateMasterSecret,
       generateAuthHash,
+      encryptString,
+      decryptString,
     },
   };
   console.info("FMK initialized");
+  return window.FMK;
 })();
+
+export { FMK };

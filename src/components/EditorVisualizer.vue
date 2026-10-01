@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Editor } from "@vizel/core";
+// import type { Editor } from "@tiptap/core";
 import { useVizelState } from "@vizel/vue";
 import { useClipboard } from "@vueuse/core";
 import { computed, ref, watchEffect } from "vue";
@@ -9,7 +10,7 @@ const showMarkdown = ref(false);
 const tick = useVizelState(() => props.editor);
 
 watchEffect(() => {
-  window.editor = props.editor;
+  window.editor = props.editor as Editor;
 });
 
 const output = computed(() => {

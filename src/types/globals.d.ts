@@ -2,6 +2,7 @@ import type { Editor } from "@vizel/core";
 
 interface FMKSession {
   session_id: Uint8Array;
+  master_key: Uint8Array;
 }
 
 interface FMKAuth {
@@ -48,11 +49,16 @@ interface FMKCrypto {
   ) => Uint8Array;
 
   generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
+
+  encryptString: (token: string) => { data: Uint8Array; iv: Uint8Array };
+  decryptString: (data: Uint8Array, iv: Uint8Array) => string;
 }
 
 interface FMKCore {
   b64enc: (bytes: Uint8Array<ArrayBufferLike>) => string;
+  b64enc_urlsafe: (bytes: Uint8Array) => string;
   b64dec: (encodedString: string) => Uint8Array;
+  b64dec_urlsafe: (encodedString: string) => Uint8Array;
   api: FMKAPI;
   auth: FMKAuth;
   crypto: FMKCrypto;

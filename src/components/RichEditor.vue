@@ -8,7 +8,7 @@ import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ref, watchEffect } from "vue";
 
-const props = defineProps<{ editor: Editor | null }>();
+const props = defineProps<{ editor: Editor | null; status?: string }>();
 // Disable spellcheck inside code blocks
 const noSpellcheck = new Plugin({
   props: {
@@ -51,6 +51,7 @@ watchEffect(() => {
       <div class="flex items-center justify-between">
         <h2 class="card-title">Editor</h2>
         <div class="flex items-center gap-2">
+          <span class="text-sm text-base-content/60">{{ status }}</span>
           <button class="btn btn-sm" :class="{ 'btn-active': preview }" @click="preview = !preview">
             Preview
           </button>

@@ -1,12 +1,21 @@
 <script setup lang="ts">
+import { useSessionStore } from "@/stores/session";
+import type { FMKSession } from "@/types/globals";
 import { ref } from "vue";
 
 const username = ref("");
 const password = ref("");
-
-async function login() {
-  const session = await window.FMK.auth.login(username.value, password.value);
-  console.log(session);
+const session = useSessionStore();
+async function login(): Promise<void> {
+  const loginResponse = await window.FMK.auth.login(username.value, password.value);
+  if ("message" in loginResponse) {
+    console.error("Login failure:", loginResponse.message);
+    return Promise.reject();
+  }
+  const fmkSession = loginResponse as FMKSession;
+  session.setMasterKey(fmkSession.master_key);
+  session.setSession(fmkSession.session_id);
+  return Promise.resolve();
 }
 </script>
 
