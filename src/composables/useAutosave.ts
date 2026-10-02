@@ -1,4 +1,4 @@
-import { KNOT_URL } from "@/lib/api";
+import { KNOT_URL } from "@/lib/FMK/api";
 import {
   DEFAULT_META,
   previewOf,
@@ -6,7 +6,7 @@ import {
   titleOf,
   type KnotAttributesData,
   type KnotMeta,
-} from "@/lib/knotCrypto";
+} from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
 import { useSessionStore } from "@/stores/session";
 import type { Knot } from "@/types/globals";

@@ -1,6 +1,6 @@
 // Theme-aware note colors: DaisyUI semantic colors, so they adapt to every theme.
 // Class names are written out in full so Tailwind can find them.
-export const KNOT_COLORS = [
+const KNOT_COLORS = [
   { name: "primary", swatch: "bg-primary", card: "bg-primary/15 border-primary/40" },
   { name: "secondary", swatch: "bg-secondary", card: "bg-secondary/15 border-secondary/40" },
   { name: "accent", swatch: "bg-accent", card: "bg-accent/15 border-accent/40" },
@@ -10,5 +10,7 @@ export const KNOT_COLORS = [
   { name: "error", swatch: "bg-error", card: "bg-error/15 border-error/40" },
 ] as const;
 
-export const cardColorClass = (color: string | null | undefined) =>
+const cardColorClass = (color: string | null | undefined) =>
   KNOT_COLORS.find((c) => c.name === color)?.card ?? "bg-base-100";
+
+export { cardColorClass, KNOT_COLORS };

@@ -1,5 +1,5 @@
 import type { AutosaveInitial } from "@/composables/useAutosave";
-import { apiDelete, apiGet, apiPut, KNOT_URL } from "@/lib/api";
+import { apiDelete, apiGet, apiPut, KNOT_URL } from "@/lib/FMK/api";
 import {
   decryptAttributes,
   decryptContent,
@@ -8,7 +8,7 @@ import {
   type KnotAttributesData,
   type KnotAttributesRow,
   type KnotMeta,
-} from "@/lib/knotCrypto";
+} from "@/lib/FMK/crypto";
 import { useSessionStore } from "@/stores/session";
 import type { Knot } from "@/types/globals";
 import { defineStore } from "pinia";

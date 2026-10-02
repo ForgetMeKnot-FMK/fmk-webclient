@@ -67,20 +67,91 @@ interface FMKCrypto {
   decryptString: (data: Uint8Array, iv: Uint8Array) => string;
 }
 
+// Knots
+interface KnotMeta {
+  color: string | null;
+  pinned: boolean;
+  pinOrder: number | null;
+}
+
+// Client-only JSON, encrypted under the master key into knot_attributes.data
+interface KnotAttributesData extends KnotMeta {
+  title: string;
+  preview: string;
+}
+
+// knot_attributes row as returned by the server ([]byte fields base64-encoded)
+interface KnotAttributesRow {
+  knot_id: string;
+  owner_id: string;
+  data: string;
+  data_iv: string;
+  key_version: number;
+  updated_at: string;
+}
+
+interface KnotColor {
+  readonly name: string;
+  readonly swatch: string;
+  readonly card: string;
+}
+
 interface FMKCore {
-  b64enc: (bytes: Uint8Array<ArrayBufferLike>) => string;
+  b64enc: (bytes: Uint8Array) => string;
   b64enc_urlsafe: (bytes: Uint8Array) => string;
   b64dec: (encodedString: string) => Uint8Array;
   b64dec_urlsafe: (encodedString: string) => Uint8Array;
-  api: FMKAPI;
-  auth: FMKAuth;
-  crypto: FMKCrypto;
+  api: {
+    BASE_URL: string;
+    KNOT_URL: string;
+    req: (endpoint: string, payload: object) => Promise<Response>;
+    get: <T>(url: string) => Promise<T>;
+    put: (url: string, payload: unknown) => Promise<void>;
+    delete: (url: string) => Promise<void>;
+  };
+  auth: {
+    // Rejects with a LoginError
+    login: (username: string, password: string) => Promise<FMKSession>;
+    register: (name: string, username: string, password: string) => Promise<void>;
+  };
+  crypto: {
+    generateMasterSecret: (
+      password: string,
+      kdf_salt: Uint8Array,
+      kdf_iterations: number,
+      kdf_mem_kib: number,
+      kdf_algo: number,
+    ) => Uint8Array;
+    generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
+    generateUserEncryptionData: (password: string) => FMKNewUserEncryptionDataEncoded;
+    encryptString: (payload: string) => { data: Uint8Array; iv: Uint8Array };
+    decryptString: (data: Uint8Array, iv: Uint8Array) => string;
+    seal: (plain: string | Uint8Array, key: Uint8Array, ad: string) => { data: string; iv: string };
+    open: (data: string, iv: string, key: Uint8Array, ad: string) => Uint8Array;
+    decryptAttributes: (row: KnotAttributesRow, masterKey: Uint8Array) => KnotAttributesData;
+    unwrapKnotKey: (
+      knot: { wrapped_knot_key: string; wrapped_knot_key_iv: string },
+      masterKey: Uint8Array,
+    ) => Uint8Array;
+    decryptContent: (
+      knot: { encrypted_content: string; encrypted_content_iv: string },
+      knotKey: Uint8Array,
+    ) => string;
+    titleOf: (md: string) => string;
+    previewOf: (md: string) => string;
+    DEFAULT_META: KnotMeta;
+  };
+  colors: {
+    KNOT_COLORS: readonly KnotColor[];
+    cardColorClass: (color: string | null | undefined) => string;
+  };
 }
 
 declare global {
   interface Window {
     editor: Editor;
     FMK: FMKCore;
+    // FMK: typeof import("@/lib/FMK").FMK;
     initFMK: () => void;
   }
 }

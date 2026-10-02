@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Editor } from "@vizel/core";
 // import type { Editor } from "@tiptap/core";
+import { getVizelMarkdown } from "@vizel/core";
 import { useVizelState } from "@vizel/vue";
 import { useClipboard } from "@vueuse/core";
 import { computed, ref, watchEffect } from "vue";
@@ -19,7 +20,7 @@ const output = computed(() => {
   tick.value;
   const e = props.editor;
   if (!e) return "";
-  return showMarkdown.value ? e.getMarkdown() : JSON.stringify(e.getJSON(), null, 2);
+  return showMarkdown.value ? getVizelMarkdown(e) : JSON.stringify(e.getJSON(), null, 2);
 });
 
 const { copy, copied } = useClipboard({ source: output });

@@ -1,4 +1,4 @@
-import { FMK } from "@/lib/FMK";
+import { b64dec, b64enc, b64enc_urlsafe } from "@/lib/FMK/crypto";
 import { useLocalStorage } from "@vueuse/core";
 import { useCookies } from "@vueuse/integrations/useCookies";
 import { defineStore } from "pinia";
@@ -19,7 +19,7 @@ export const useSessionStore = defineStore("session", () => {
     // MUST use the same base64 variant the server hashed at creation:
     // server did base64.RawURLEncoding (URL-safe, NO padding) → use URLSAFE_NO_PADDING here,
     // or the sha256(tokenHash) lookup will never match and every request 401s.
-    const id = FMK.b64enc_urlsafe(token /* URLSAFE_NO_PADDING */);
+    const id = b64enc_urlsafe(token /* URLSAFE_NO_PADDING */);
     cookies.set(SESSION_COOKIE, id, COOKIE_OPTIONS);
     sessionId.value = id;
   }
@@ -31,7 +31,7 @@ export const useSessionStore = defineStore("session", () => {
 
   // --- masterKey: base64 in localStorage, decoded bytes in memory ---
   const masterKey = useLocalStorage<Uint8Array | null>("masterKey", null, {
-    serializer: { read: FMK.b64dec, write: (v) => (v ? FMK.b64enc(v) : "") },
+    serializer: { read: b64dec, write: (v) => (v ? b64enc(v) : "") },
   });
 
   function setMasterKey(key: Uint8Array) {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { cardColorClass } from "@/lib/knotColors";
-import type { KnotMeta } from "@/lib/knotCrypto";
+import { cardColorClass } from "@/lib/FMK/colors";
+import type { KnotMeta } from "@/lib/FMK/crypto";
 import { Icon } from "@iconify/vue";
 import { getVizelMarkdown, type Editor } from "@vizel/core";
 import { VizelBubbleMenu, VizelEditor } from "@vizel/vue";

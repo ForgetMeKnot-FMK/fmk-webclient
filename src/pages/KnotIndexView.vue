@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import KnotCard from "@/components/KnotCard.vue";
 import SelectionBar from "@/components/SelectionBar.vue";
-import type { KnotMeta } from "@/lib/knotCrypto";
+import type { KnotMeta } from "@/lib/FMK/crypto";
 import { useKnotsStore, type KnotCardData } from "@/stores/knots";
 import { onKeyStroke } from "@vueuse/core";
 import { computed, onMounted, reactive, ref, watch } from "vue";

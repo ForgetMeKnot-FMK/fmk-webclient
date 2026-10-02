@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { KnotMeta } from "@/lib/knotCrypto";
-import { KNOT_COLORS } from "@/lib/knotColors";
+import type { KnotMeta } from "@/lib/FMK/crypto";
+import { KNOT_COLORS } from "@/lib/FMK/colors";
 import { Icon } from "@iconify/vue";
 
 const meta = defineModel<KnotMeta>("meta", { required: true });

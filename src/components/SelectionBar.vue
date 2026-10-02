@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KNOT_COLORS } from "@/lib/knotColors";
+import { KNOT_COLORS } from "@/lib/FMK/colors";
 import { Icon } from "@iconify/vue";
 import { useTemplateRef } from "vue";
 

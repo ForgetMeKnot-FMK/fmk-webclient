@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import KnotActions from "@/components/KnotActions.vue";
-import { cardColorClass } from "@/lib/knotColors";
-import type { KnotAttributesData, KnotMeta } from "@/lib/knotCrypto";
+import { cardColorClass } from "@/lib/FMK/colors";
+import type { KnotAttributesData, KnotMeta } from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
 import { Icon } from "@iconify/vue";
 import { onLongPress, useTimeoutFn } from "@vueuse/core";
