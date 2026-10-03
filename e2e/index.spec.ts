@@ -162,3 +162,22 @@ test("20. index header: fixed height, opaque while scrolling", async ({ page, ap
     expect(hit).toBe(true); // cards slide under, never over, the header
   }
 });
+
+test("24. editor changes made right before closing show on the index", async ({ page, api }) => {
+  await page.goto("/knots");
+  await page.getByRole("link", { name: "New knot" }).click();
+  await editor(page).click();
+  await page.keyboard.type("Fresh\nbody");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page).toHaveURL(/\/editor\/k1$/);
+
+  // The index reads before the save lands, but its response arrives after the save's
+  api.writeDelayMs = 300;
+  api.indexDelayMs = 800;
+  await page.locator("[title=Color]").click();
+  await page.locator("button[title=warning]").click();
+  await page.locator("button[title=Close]").click();
+  await expect(page).toHaveURL(/\/knots$/);
+  await page.waitForTimeout(2_000);
+  await expect(card(page, "Fresh")).toHaveClass(/bg-warning/);
+});

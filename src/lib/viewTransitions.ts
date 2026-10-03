@@ -7,8 +7,10 @@ import type { Router } from "vue-router";
 export function installViewTransitions(router: Router) {
   let finish: (() => void) | null = null;
 
-  router.beforeResolve(() => {
+  router.beforeResolve((to, from) => {
     if (!document.startViewTransition) return;
+    // Same route, new params (e.g. /editor → /editor/:id after a first save): nothing to morph
+    if (to.matched[0] && to.matched[0] === from.matched[0]) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     return new Promise<void>((resolve) => {
       document.startViewTransition(

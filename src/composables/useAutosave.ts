@@ -198,6 +198,8 @@ export function useAutosave(
   function process() {
     restartTimer(); // any save attempt resets the 10s interval
     const md = markdown.value;
+    // A blank new knot is never created (an existing knot can still be emptied)
+    if (!doc.value && !md.trim()) return queue;
     const attrsJson = JSON.stringify(attributes.value);
     const upToDate = md === lastSaved.value && attrsJson === lastSavedAttributes.value;
     if (upToDate && (attributesCreated || !doc.value)) return queue; // nothing new: skip encrypting
@@ -237,7 +239,7 @@ export function useAutosave(
   );
   useEventListener(window, "pagehide", () => process());
   onBeforeRouteLeave(() => {
-    process();
+    knots.track(process());
   });
 
   const status = computed(() => {

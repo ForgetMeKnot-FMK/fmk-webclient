@@ -31,8 +31,17 @@ export const useKnotsStore = defineStore("knots", () => {
   const loaded = ref(false);
   const unreadable = ref(0);
 
+  // Saves still in flight from an editor that was just left
+  const pending = new Set<Promise<unknown>>();
+  function track(save: Promise<unknown>) {
+    pending.add(save);
+    save.finally(() => pending.delete(save));
+  }
+
   async function loadIndex() {
     const key = masterKey();
+    // Otherwise the list could be read before those saves land, and overwrite their cards
+    await Promise.allSettled([...pending]);
     const rows = await apiGet<KnotAttributesRow[]>(`${KNOT_URL}/attr`);
     const next: KnotCardData[] = [];
     let bad = 0;
@@ -129,6 +138,7 @@ export const useKnotsStore = defineStore("knots", () => {
     unreadable,
     loadIndex,
     upsertCard,
+    track,
     saveMeta,
     deleteKnots,
     prefetch,

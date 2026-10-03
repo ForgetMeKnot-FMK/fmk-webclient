@@ -7,15 +7,8 @@ const router = createRouter({
   routes: [
     { path: "/", redirect: "/home" },
     { path: "/home", name: "home", component: () => import("@/pages/HomeView.vue") },
-    { path: "/editor", name: "editor", component: () => import("@/pages/EditorView.vue") },
     { path: "/login", name: "login", component: () => import("@/pages/LoginView.vue") },
     { path: "/register", name: "register", component: () => import("@/pages/RegisterView.vue") },
-    {
-      path: "/editor",
-      name: "editor",
-      component: () => import("@/pages/EditorView.vue"),
-      meta: { requiresAuth: true },
-    },
     {
       path: "/knots",
       name: "knots",

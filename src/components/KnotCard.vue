@@ -45,7 +45,7 @@ function onClickCapture(e: MouseEvent) {
 <template>
   <div
     ref="root"
-    class="card card-border hover:shadow-md transition-shadow select-none [-webkit-touch-callout:none]"
+    class="knot-vt card card-border hover:shadow-md transition-shadow select-none [-webkit-touch-callout:none]"
     :class="[
       cardColorClass(card.color),
       { 'cursor-grab': draggable && !selecting, 'ring-2 ring-primary': selected },

@@ -46,6 +46,8 @@ export class MockApi {
   knots = new Map<string, Json>();
   attrs = new Map<string, Json>();
   calls: ApiCall[] = [];
+  indexDelayMs = 0; // simulate a slow GET /knot/attr: answered with the data as of the request
+  writeDelayMs = 0; // simulate slow writes (POST/PUT/DELETE): stored and answered after the delay
   private nextId = 1;
   private auth!: ReturnType<typeof makeLoginResponses>;
 
@@ -77,6 +79,7 @@ export class MockApi {
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data, headers: CORS });
     const now = new Date().toISOString();
     const key = `${req.method()} ${path}`;
+    if (req.method() !== "GET" && this.writeDelayMs) await new Promise((r) => setTimeout(r, this.writeDelayMs));
 
     if (key === "POST /prelogin") return json(this.auth.prelogin);
     if (key === "POST /login") return json(this.auth.login);
@@ -87,7 +90,9 @@ export class MockApi {
       return json(this.knots.get(id), 201);
     }
     if (key === "GET /knot/attr") {
-      return json([...this.attrs].map(([id, a]) => ({ ...a, knot_id: id })));
+      const rows = [...this.attrs].map(([id, a]) => ({ ...a, knot_id: id }));
+      if (this.indexDelayMs) await new Promise((r) => setTimeout(r, this.indexDelayMs));
+      return json(rows);
     }
 
     const attr = path.match(/^\/knot\/([^/]+)\/attr$/);

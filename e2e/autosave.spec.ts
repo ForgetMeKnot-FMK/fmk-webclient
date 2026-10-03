@@ -100,3 +100,40 @@ test("12. attributes: created after the knot, updated only on change", async ({ 
   const attrs = JSON.parse(sodium.to_string(open(body.data, body.data_iv, await masterKey(page), "knot_attributes")));
   expect(attrs).toMatchObject({ title: "Attrs", pinned: true });
 });
+
+test("23. first save moves the URL to /editor/:id without remounting", async ({ page, api }) => {
+  await newKnot(page, api, "Fresh\nbody");
+  await expect(page).toHaveURL(/\/editor\/k1$/);
+  await page.keyboard.type(" kept typing"); // focus survived the URL swap
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
+  expect(api.find("POST", "/knot")).toHaveLength(1);
+
+  await page.reload();
+  await expect(editor(page)).toContainText("kept typing");
+  await page.getByRole("navigation").getByRole("link", { name: "Editor" }).click();
+  await expect(page).toHaveURL(/\/editor$/);
+  await expect(editor(page)).not.toContainText("Fresh");
+});
+
+test("26. a blank new knot is never saved; an emptied existing one is", async ({ page, api }) => {
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.keyboard.type("   ");
+  await page.keyboard.press("Enter");
+  await page.locator("[title=Color]").click();
+  await page.locator("button[title=warning]").click(); // meta alone doesn't create it either
+  await page.keyboard.press("ControlOrMeta+s");
+  await page.getByRole("navigation").getByRole("link", { name: "Knots" }).click();
+  await expect(page).toHaveURL(/\/knots$/);
+  await page.waitForTimeout(500);
+  expect(saves(api)).toBe(0);
+
+  await newKnot(page, api, "Gone soon");
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  api.reset();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
+});

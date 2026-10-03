@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ThemePicker from "@/components/ThemePicker.vue";
 import { useSessionStore } from "@/stores/session";
+import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useKnotsStore } from "./stores/knots";
 
@@ -9,7 +10,9 @@ const homeRoute: string = "/home";
 const session = useSessionStore();
 const router = useRouter();
 
-const links = (session.isLoggedIn
+// Recomputed on login/logout
+const links = computed(() =>
+  session.isLoggedIn
     ? [
         { to: "/knots", label: "Knots" },
         { to: "/editor", label: "Editor" },
@@ -17,7 +20,8 @@ const links = (session.isLoggedIn
     : [
         { to: "/login", label: "Login" },
         { to: "/register", label: "Register" },
-      ]);
+      ],
+);
 function logout() {
   session.logout(); // clears the session cookie and master key
   // App.vue logout(): drop decrypted data from memory
@@ -41,7 +45,7 @@ function logout() {
             :key="l.to"
             :to="l.to"
             class="btn btn-ghost btn-sm"
-            active-class="btn-disabled"
+            exact-active-class="btn-disabled"
           >
             {{ l.label }}
           </RouterLink>

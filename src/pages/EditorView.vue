@@ -2,9 +2,10 @@
 import KnotEditor from "@/components/KnotEditor.vue";
 import { useKnotsStore, type OpenedKnot } from "@/stores/knots";
 import { computed, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 
 const route = useRoute();
+const router = useRouter();
 const knots = useKnotsStore();
 
 // /editor = new knot, /editor/:id = existing knot
@@ -13,14 +14,25 @@ const knotId = computed(() => route.params.id as string | undefined);
 const state = ref<{ markdown: string; initial?: OpenedKnot["initial"] } | null>(null);
 const error = ref("");
 
+// Identifies the mounted editor; only changes when a different knot is opened
+const editorKey = ref("");
+let newCount = 0;
+// Id of the new knot this editor just created (its URL was swapped to /editor/:id)
+let adoptedId: string | undefined;
+
 watch(
   knotId,
   async (id) => {
     error.value = "";
+    // Our own /editor → /editor/:id swap: keep the mounted editor (cursor, undo, autosave)
+    if (id && id === adoptedId) return;
+    adoptedId = undefined;
     if (!id) {
       state.value = { markdown: "" };
+      editorKey.value = `new-${++newCount}`;
       return;
     }
+    editorKey.value = id;
     // Prefetched: render synchronously, so the card can morph straight into the editor
     const hit = knots.cached(id);
     if (hit) {
@@ -37,6 +49,13 @@ watch(
   },
   { immediate: true },
 );
+
+// First save of a new knot: point the URL at it, so reload/back reopen the same knot
+function onCreated(id: string) {
+  if (knotId.value) return;
+  adoptedId = id;
+  router.replace(`/editor/${id}`);
+}
 </script>
 
 <template>
@@ -47,5 +66,11 @@ watch(
     <span class="loading loading-spinner"></span>
   </div>
   <!-- key: a different knot gets a fresh editor and autosave state -->
-  <KnotEditor v-else :key="knotId ?? 'new'" :initial-markdown="state.markdown" :initial="state.initial" />
+  <KnotEditor
+    v-else
+    :key="editorKey"
+    :initial-markdown="state.markdown"
+    :initial="state.initial"
+    @created="onCreated"
+  />
 </template>
