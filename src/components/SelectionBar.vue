@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { KNOT_COLORS } from "@/lib/FMK/colors";
+import ColorPicker from "@/components/ColorPicker.vue";
 import { Icon } from "@iconify/vue";
 import { useTemplateRef } from "vue";
 
@@ -9,6 +9,7 @@ const emit = defineEmits<{
   pin: [pinned: boolean];
   color: [color: string | null];
   delete: [];
+  organize: [];
 }>();
 
 const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
@@ -20,6 +21,17 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
       <Icon icon="lucide:x" />
     </button>
     <span class="flex-1 font-semibold">{{ count }} selected</span>
+
+    <!-- One knot: its labels, category, tags and details (the Info dialog) -->
+    <button
+      v-if="count === 1"
+      class="btn btn-ghost btn-sm"
+      title="Labels & details"
+      @click="emit('organize')"
+    >
+      <Icon icon="lucide:tags" />
+      <span class="hidden sm:inline">Labels</span>
+    </button>
 
     <button
       class="btn btn-ghost btn-sm"
@@ -35,26 +47,7 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
         <Icon icon="lucide:palette" />
         <span class="hidden sm:inline">Color</span>
       </div>
-      <div
-        tabindex="0"
-        class="dropdown-content bg-base-100 rounded-box z-10 p-2 shadow-md flex gap-1"
-      >
-        <button
-          class="btn btn-sm btn-circle bg-base-100"
-          title="Default"
-          @click="emit('color', null)"
-        >
-          <Icon icon="lucide:droplet-off" />
-        </button>
-        <button
-          v-for="c in KNOT_COLORS"
-          :key="c.name"
-          class="btn btn-sm btn-circle"
-          :class="c.swatch"
-          :title="c.name"
-          @click="emit('color', c.name)"
-        ></button>
-      </div>
+      <ColorPicker @pick="emit('color', $event)" />
     </div>
 
     <button
@@ -69,7 +62,7 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
     <dialog ref="confirm" class="modal">
       <div class="modal-box">
         <h3 class="text-lg font-bold">Delete {{ count }} knot{{ count === 1 ? "" : "s" }}?</h3>
-        <p class="py-4">This can't be undone.</p>
+        <p class="py-4">They go to the Trash, where you can restore them.</p>
         <div class="modal-action">
           <form method="dialog" class="flex gap-2">
             <button class="btn">Cancel</button>

@@ -10,7 +10,7 @@ const session = useSessionStore();
 
 const route = useRoute();
 const router = useRouter();
-router.push((route.query.redirect as string) ?? "/editor");
+router.push((route.query.redirect as string) ?? "/knots");
 
 async function login() {
   const loginResponse = await window.FMK.auth.login(username.value, password.value);
@@ -21,7 +21,7 @@ async function login() {
   const fmkSession = loginResponse as FMKSession;
   session.setMasterKey(fmkSession.master_key);
   session.setSession(fmkSession.session_id);
-  router.push((route.query.redirect as string) ?? "/editor");
+  router.push((route.query.redirect as string) ?? "/knots");
 }
 </script>
 

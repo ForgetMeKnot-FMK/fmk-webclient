@@ -1,0 +1,40 @@
+<script setup lang="ts">
+import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
+import { renderPreview } from "@/lib/markdownPreview";
+import type { KnotAttributesData } from "@/lib/FMK/crypto";
+import { Icon } from "@iconify/vue";
+import { computed } from "vue";
+
+// What a card shows: category, title, preview, tags and label chips. The parent's card-body
+// lays them out (several root elements, so its gap applies to each)
+const props = defineProps<{ card: KnotAttributesData }>();
+
+// Like Keep: a few label chips, then "+N"
+const MAX_LABELS = 3;
+const { labelsOf, categoryPath } = useTaxonomy();
+const labels = computed(() => labelsOf(props.card.labels));
+const category = computed(() => categoryPath(props.card.category).join(" / "));
+const previewHtml = computed(() => renderPreview(props.card.preview));
+</script>
+
+<template>
+  <p v-if="category" class="flex items-center gap-1 text-xs text-base-content/50" data-category>
+    <Icon icon="lucide:folder" class="shrink-0" />
+    <span class="truncate">{{ category }}</span>
+  </p>
+  <!-- Softer than full black: weight carries the title, like Keep -->
+  <h3 class="card-title text-base text-base-content/80">{{ card.title || "Untitled" }}</h3>
+  <!-- Rendered Markdown. Safe to insert: no raw HTML, links or images (lib/markdownPreview.ts) -->
+  <!-- eslint-disable-next-line vue/no-v-html -->
+  <div class="knot-preview text-sm text-base-content/70 line-clamp-10" v-html="previewHtml"></div>
+  <p v-if="card.tags.length" class="my-1 text-xs text-base-content/50 break-words" data-tags>
+    <span v-for="t in card.tags" :key="t" class="mr-2">#{{ t }}</span>
+  </p>
+  <div v-if="labels.length" class="flex flex-wrap gap-1" data-labels>
+    <span v-for="l in labels.slice(0, MAX_LABELS)" :key="l.id" class="knot-chip">
+      <span v-if="swatchOf(l.color)" class="size-2 rounded-full" :class="swatchOf(l.color)!"></span>
+      {{ l.name }}
+    </span>
+    <span v-if="labels.length > MAX_LABELS" class="knot-chip">+{{ labels.length - MAX_LABELS }}</span>
+  </div>
+</template>

@@ -15,6 +15,12 @@ export const test = base.extend<{ api: MockApi }>({
   ],
 });
 
+// The master key the app keeps in localStorage (base64), as bytes
+export async function clientMasterKey(page: Page) {
+  const b64 = await page.evaluate(() => localStorage.getItem("masterKey"));
+  return new Uint8Array(Buffer.from(b64!, "base64"));
+}
+
 export const editor = (page: Page) => page.locator(".ProseMirror");
 export const card = (page: Page, title: string) => page.locator(".card", { hasText: title }).first();
 

@@ -2,6 +2,8 @@
 import EditorVisualizer from "@/components/EditorVisualizer.vue";
 import RichEditor from "@/components/RichEditor.vue";
 import { useAutosave, type AutosaveInitial } from "@/composables/useAutosave";
+import { titleOf } from "@/lib/FMK/crypto";
+import { useKnotsStore } from "@/stores/knots";
 import { useVizelEditor } from "@vizel/vue";
 import { useMediaQuery } from "@vueuse/core";
 import { Pane, Splitpanes } from "splitpanes";
@@ -22,8 +24,10 @@ const editor = useVizelEditor({
 const showPreview = ref(false);
 
 const editorPane = useTemplateRef("editorPane");
-const { status, meta, doc } = useAutosave(editor, () => editorPane.value?.$el, props.initial);
+const { status, meta, doc, savedTitle } = useAutosave(editor, () => editorPane.value?.$el, props.initial);
 const isWide = useMediaQuery("(min-width: 1024px)");
+// Header title: changes only once a save is confirmed, not on every keystroke
+const title = computed(() => savedTitle.value ?? titleOf(props.initialMarkdown));
 
 // Back to the index; reuse the history entry when we came from there
 const router = useRouter();
@@ -43,6 +47,13 @@ watch(
 );
 
 // Same name as the knot's index card, so the card morphs into this editor
+const knots = useKnotsStore();
+// Closing morphs this editor back into its card
+watch(
+  () => doc.value?.id,
+  (id) => id && (knots.activeId = id),
+  { immediate: true },
+);
 const transitionName = computed(() => (doc.value ? `knot-${doc.value.id}` : undefined));
 </script>
 
@@ -56,8 +67,9 @@ const transitionName = computed(() => (doc.value ? `knot-${doc.value.id}` : unde
         @close="close"
         :editor="editor"
         :status="status"
-        :style="{ viewTransitionName: transitionName }"
-        class="knot-vt h-full overflow-auto"
+        :title="title"
+        :style="{ '--knot-vt': transitionName }"
+        class="knot-vt h-full overflow-hidden"
     /></Pane>
     <Pane v-if="showPreview"
       ><EditorVisualizer :editor="editor" class="h-full overflow-auto"

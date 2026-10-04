@@ -10,7 +10,8 @@ const KNOT_COLORS = [
   { name: "error", swatch: "bg-error", card: "bg-error/15 border-error/40" },
 ] as const;
 
-const cardColorClass = (color: string | null | undefined) =>
-  KNOT_COLORS.find((c) => c.name === color)?.card ?? "bg-base-100";
+// `fallback`: the classes for a knot without a color
+const cardColorClass = (color: string | null | undefined, fallback = "bg-base-100") =>
+  KNOT_COLORS.find((c) => c.name === color)?.card ?? fallback;
 
 export { cardColorClass, KNOT_COLORS };

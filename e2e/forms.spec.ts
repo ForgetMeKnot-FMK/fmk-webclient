@@ -34,7 +34,7 @@ test("25. navbar switches to the signed-in links right after login, and back on 
   await page.fill("#username", TEST_USER.username);
   await page.fill("#password", TEST_USER.password);
   await page.locator("form button[type=submit]").click();
-  await expect(page).toHaveURL(/\/editor/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/knots$/, { timeout: 30_000 });
   await expect(nav.getByRole("link", { name: "Knots" })).toBeVisible(); // no refresh needed
   await expect(nav.getByRole("link", { name: "Login" })).toHaveCount(0);
 

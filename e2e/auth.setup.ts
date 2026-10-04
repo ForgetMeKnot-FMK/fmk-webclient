@@ -8,8 +8,8 @@ test("log in", async ({ page }) => {
   await page.fill("#password", TEST_USER.password);
   await page.locator("form button[type=submit]").click();
 
-  // Strict: a bounce to /login?redirect=/editor must not count as success
-  await expect(page).toHaveURL((url) => url.pathname.startsWith("/editor"), { timeout: 30_000 });
+  // Strict: a bounce to /login?redirect=/knots must not count as success
+  await expect(page).toHaveURL((url) => url.pathname.startsWith("/knots"), { timeout: 30_000 });
   await expect
     .poll(async () => (await page.context().cookies()).some((c) => c.name === "session"))
     .toBe(true);

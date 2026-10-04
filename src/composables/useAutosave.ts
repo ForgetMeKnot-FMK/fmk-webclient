@@ -1,14 +1,17 @@
-import { KNOT_URL } from "@/lib/FMK/api";
+import { api } from "@/lib/FMK/api";
 import {
   DEFAULT_META,
+  metaOf,
   previewOf,
   seal,
   titleOf,
   type KnotAttributesData,
+  type KnotAttributesRow,
   type KnotMeta,
 } from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
 import { useSessionStore } from "@/stores/session";
+import { useSyncStore } from "@/stores/sync";
 import type { Knot } from "@/types/globals";
 import { getVizelMarkdown, type Editor } from "@vizel/core";
 import { useVizelState } from "@vizel/vue";
@@ -53,6 +56,7 @@ export function useAutosave(
   const ready = ref(false);
   const session = useSessionStore();
   const knots = useKnotsStore();
+  const sync = useSyncStore();
   watch(
     editor,
     (e, _, onCleanup) => {
@@ -75,7 +79,8 @@ export function useAutosave(
   const doc = ref<Knot | null>(initial?.doc ?? null);
 
   // Attributes row: created (POST) once the knot exists, then updated (PUT)
-  const meta = ref<KnotMeta>({ ...(initial?.meta ?? DEFAULT_META) });
+  // A new knot goes on top of the index; after that, edits never change its position
+  const meta = ref<KnotMeta>(metaOf(initial?.meta ?? { ...DEFAULT_META, order: Date.now() }));
   const attributes = computed(
     (): KnotAttributesData => ({
       ...meta.value,
@@ -84,6 +89,10 @@ export function useAutosave(
     }),
   );
   let attributesCreated = !!initial?.meta;
+  // Revision of the last attributes row saved here; null until one is
+  let attributesRevision: number | null = null;
+  // Title as confirmed by the server (a successful /attr save); null until the first one
+  const savedTitle = ref<string | null>(null);
   const lastSavedAttributes = ref<string | null>(null);
 
   // Per-knot encryption key: the existing one, or fresh for a new knot
@@ -124,28 +133,19 @@ export function useAutosave(
     return { data, data_iv: iv };
   }
 
-  async function send(url: string, method: "POST" | "PUT", payload: unknown) {
-    const res = await fetch(url, {
-      method,
-      // let the request finish if the page closes
-      keepalive: true,
-      headers: { "Content-Type": "application/json", ...session.authHeaders },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res;
-  }
+  // Saves may run as the page closes: let them finish
+  const KEEPALIVE = { keepalive: true };
 
   // Keep the index card and the open-knot cache in step with what was just saved
   function syncStore(id: string, savedDoc: Knot) {
     const a = JSON.parse(lastSavedAttributes.value ?? "{}") as KnotAttributesData;
-    knots.upsertCard({ ...a, id, updatedAt: Date.now() });
+    knots.upsertCard({ ...a, id, updatedAt: Date.now(), revision: attributesRevision ?? undefined });
     knots.remember(id, {
       markdown: lastSaved.value ?? "",
       initial: {
         doc: savedDoc,
         knotKey,
-        meta: { color: a.color, pinned: a.pinned, pinOrder: a.pinOrder },
+        meta: metaOf({ ...DEFAULT_META, ...a }),
       },
     });
   }
@@ -168,20 +168,25 @@ export function useAutosave(
       saving.value = true;
       try {
         if (knotDue) {
-          // New docs are created with POST; once we have an id, update with PUT
-          const res = await send(
-            id0 ? `${KNOT_URL}/${id0}` : KNOT_URL,
-            id0 ? "PUT" : "POST",
-            job.knot,
-          );
-          if (!id0) doc.value = (await res.json()) as Knot; // creation returns the doc with its id
+          // New docs are created with POST; once we have an id, update with PUT.
+          // Both return the saved doc (with its id and revision)
+          doc.value = id0
+            ? await api.put<Knot>(`/knot/${id0}`, job.knot, KEEPALIVE)
+            : await api.post<Knot>("/knot", job.knot, KEEPALIVE);
           lastSaved.value = job.md;
+          sync.noteRevision(doc.value.revision);
         }
         const id = doc.value?.id;
         if (id && (!attributesCreated || job.attrsJson !== lastSavedAttributes.value)) {
-          await send(`${KNOT_URL}/${id}/attr`, attributesCreated ? "PUT" : "POST", job.attrs);
+          const attrPath = `/knot/${id}/attr`;
+          const row = attributesCreated
+            ? await api.put<KnotAttributesRow>(attrPath, job.attrs, KEEPALIVE)
+            : await api.post<KnotAttributesRow>(attrPath, job.attrs, KEEPALIVE);
           attributesCreated = true;
+          attributesRevision = row.revision;
+          sync.noteRevision(row.revision);
           lastSavedAttributes.value = job.attrsJson;
+          savedTitle.value = (JSON.parse(job.attrsJson) as KnotAttributesData).title;
         }
         failed.value = false;
         if (id && doc.value && attributesCreated && lastSaved.value !== null)
@@ -248,5 +253,5 @@ export function useAutosave(
     return editedAt.value ? `Edited ${editedAgo.value}` : "";
   });
 
-  return { doc, meta, attributes, markdown, status, save, process };
+  return { doc, meta, attributes, savedTitle, markdown, status, save, process };
 }

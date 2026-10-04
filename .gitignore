@@ -45,3 +45,5 @@ e2e/.auth/
 test-results/
 playwright-report/
 .gitignore
+# Per-iteration working notes (kept local)
+/docs/iterations

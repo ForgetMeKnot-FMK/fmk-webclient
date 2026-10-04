@@ -1,4 +1,4 @@
-import { card, editor, expect, longPress, newKnot, test } from "./fixtures";
+import { card, clientMasterKey, editor, expect, longPress, newKnot, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 const titles = (page: Page, section: number) =>
@@ -8,15 +8,17 @@ async function seed(page: Page, api: import("./mock-api").MockApi, names: string
   for (const n of names) await newKnot(page, api, `${n}\nbody of ${n}`);
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(names.length);
+  // Let the page's view transition finish: positions and clicks mid-transition are unreliable
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
   api.reset();
 }
 
-test("14. index loads only attributes; opening fetches one knot", async ({ page, api }) => {
+test("14. index loads only attributes (one /sync); opening fetches one knot", async ({ page, api }) => {
   for (const n of ["Alpha", "Beta"]) await newKnot(page, api, `${n}\nbody`);
   api.reset();
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(2);
-  expect(api.summary()).toEqual(["GET /knot/attr"]);
+  expect(api.summary()).toEqual(["GET /sync"]);
 
   api.reset();
   await card(page, "Alpha").locator(".card-title").click();
@@ -36,7 +38,7 @@ test("15. pins and colors persist and sort after reload", async ({ page, api }) 
 
   await page.reload();
   await expect.poll(() => titles(page, 0)).toEqual(["Alpha"]);
-  await expect.poll(() => titles(page, 1)).toEqual(["Beta", "Gamma"]); // Beta was just edited (color)
+  await expect.poll(() => titles(page, 1)).toEqual(["Gamma", "Beta"]); // a color change doesn't move Beta
   await expect(card(page, "Beta")).toHaveClass(/bg-warning/);
 });
 
@@ -46,7 +48,7 @@ test("16. drag reorders pinned cards", async ({ page, api }) => {
   await expect.poll(() => titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]);
 
   api.reset();
-  await card(page, "Gamma").dragTo(card(page, "Alpha"), { targetPosition: { x: 250, y: 60 } });
+  await card(page, "Gamma").dragTo(card(page, "Alpha"), { targetPosition: { x: 200, y: 40 } });
   await expect.poll(() => titles(page, 0)).toEqual(["Beta", "Alpha", "Gamma"]);
   expect(api.summary()).toEqual(["PUT /knot/k3/attr"]);
 
@@ -57,6 +59,70 @@ test("16. drag reorders pinned cards", async ({ page, api }) => {
   await expect(page).toHaveURL(/\/knots$/); // releasing doesn't open it
   await card(page, "Beta").locator(".card-title").click();
   await expect(page).toHaveURL(/\/editor\/k2$/); // next click still works
+});
+
+test("36. drag reorders unpinned cards", async ({ page, api }) => {
+  await seed(page, api, ["Alpha", "Beta", "Gamma"]);
+  await expect.poll(() => titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]); // newest on top
+
+  await card(page, "Gamma").dragTo(card(page, "Alpha"), { targetPosition: { x: 200, y: 40 } });
+  await expect.poll(() => titles(page, 0)).toEqual(["Beta", "Alpha", "Gamma"]);
+  expect(api.summary()).toEqual(["PUT /knot/k3/attr"]);
+
+  await page.reload();
+  await expect.poll(() => titles(page, 0)).toEqual(["Beta", "Alpha", "Gamma"]);
+});
+
+test("37. order is manual: edits don't move cards, new and unpinned knots go on top", async ({ page, api }) => {
+  await seed(page, api, ["Alpha", "Beta", "Gamma"]);
+  await card(page, "Alpha").locator(".card-title").click();
+  await editor(page).locator("p").last().click();
+  await page.keyboard.type(" edited");
+  await page.locator("button[title=Close]").click();
+  await expect(page).toHaveURL(/\/knots$/);
+  await card(page, "Alpha").locator("[title=Color]").click();
+  await card(page, "Alpha").locator("button[title=info]").click();
+  await page.reload();
+  await expect.poll(() => titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]);
+
+  await newKnot(page, api, "Delta\nbody");
+  await page.goto("/knots");
+  await expect.poll(() => titles(page, 0)).toEqual(["Delta", "Gamma", "Beta", "Alpha"]);
+
+  await card(page, "Alpha").locator("button[title=Pin]").click();
+  await card(page, "Alpha").locator("button[title=Unpin]").click();
+  await expect.poll(() => titles(page, 0)).toEqual(["Alpha", "Delta", "Gamma", "Beta"]);
+});
+
+test("38. older attributes (pinOrder, no order) keep their positions", async ({ page, api }) => {
+  await page.goto("/knots");
+  // Rows as saved before `order` existed: pinned ones by pinOrder, the rest by last edit
+  const legacy = (attrs: object) =>
+    page.evaluate(async (a) => {
+      const FMK = (window as any).FMK;
+      const key = FMK.b64dec(localStorage.getItem("masterKey"));
+      const knot = await FMK.api.post("/knot", {});
+      const { data, iv } = FMK.crypto.seal(JSON.stringify(a), key, "knot_attributes");
+      await FMK.api.post(`/knot/${knot.id}/attr`, { data, data_iv: iv });
+    }, attrs);
+  const row = (title: string, pinned: boolean, pinOrder: number | null) =>
+    legacy({ color: null, pinned, pinOrder, title, preview: "" });
+  await row("P-low", true, 1000);
+  await row("P-high", true, 2000);
+  await row("Older", false, null);
+  await page.waitForTimeout(20); // distinct updated_at
+  await row("Newer", false, null);
+
+  await page.reload();
+  await expect.poll(() => titles(page, 0)).toEqual(["P-high", "P-low"]);
+  await expect.poll(() => titles(page, 1)).toEqual(["Newer", "Older"]);
+
+  // A save stores the position it had, so it doesn't jump to the top
+  await card(page, "Older").locator("[title=Color]").click();
+  await card(page, "Older").locator("button[title=error]").click();
+  await expect.poll(() => api.find("PUT", /\/attr$/).length).toBe(1);
+  await page.reload();
+  await expect.poll(() => titles(page, 1)).toEqual(["Newer", "Older"]);
 });
 
 test("17. hover prefetch, cached open, view transition, cached return", async ({ page, api }) => {
@@ -157,7 +223,12 @@ test("20. index header: fixed height, opaque while scrolling", async ({ page, ap
 
   await page.locator(".overflow-auto").first().evaluate((el) => (el.scrollTop = 300));
   const box = (await header.boundingBox())!;
-  for (const [x, y] of [[10, box.y + 4], [640, box.y + box.height / 2], [1270, box.y + box.height - 3]]) {
+  // Flush with the navbar: no gap above the header for cards to show through
+  const scroller = (await page.locator("main .overflow-auto").first().boundingBox())!;
+  expect(box.y).toBe(scroller.y);
+  // (within the index's own area: the sidebar is to its left)
+  const [left, right] = [scroller.x + 10, scroller.x + scroller.width - 10];
+  for (const [x, y] of [[left, box.y + 4], [scroller.x + scroller.width / 2, box.y + box.height / 2], [right, box.y + box.height - 3]]) {
     const hit = await page.evaluate(([px, py]) => !!document.elementFromPoint(px!, py!)?.closest("main .sticky"), [x, y]);
     expect(hit).toBe(true); // cards slide under, never over, the header
   }
@@ -180,4 +251,49 @@ test("24. editor changes made right before closing show on the index", async ({ 
   await expect(page).toHaveURL(/\/knots$/);
   await page.waitForTimeout(2_000);
   await expect(card(page, "Fresh")).toHaveClass(/bg-warning/);
+});
+
+test("34. masonry: cards keep their own heights; the last-opened card's color menu is on top", async ({ page, api }) => {
+  await seed(page, api, ["Short", "Long\nline\nline\nline\nline\nline\nline", "Third", "Fourth"]);
+  const h = async (n: string) => (await card(page, n).boundingBox())!.height;
+  expect(await h("Long")).toBeGreaterThan((await h("Short")) + 50); // not stretched to a row height
+
+  // Open a card and come back: its color menu must not end up under the cards after it
+  await card(page, "Short").hover();
+  await card(page, "Short").locator(".card-title").click();
+  await expect(editor(page)).toContainText("Short");
+  await page.locator("button[title=Close]").click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
+  await card(page, "Short").locator("[title=Color]").click();
+  await card(page, "Short").locator("button[title=success]").click({ timeout: 5_000 });
+  await expect(card(page, "Short")).toHaveClass(/bg-success/);
+});
+
+test("57. 200 knots on a phone: cards never pile up (virtualized masonry)", async ({ page, api }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto("/home");
+  api.masterKey = await clientMasterKey(page);
+  for (let i = 0; i < 200; i++) {
+    const id = `p${i}`;
+    const lines = Array.from({ length: (i % 6) + 1 }, (_, j) => `- line ${j}`).join("\n");
+    const attrs = { color: null, pinned: false, order: 1000 - i, title: `Note ${i}`, preview: lines, tags: [], labels: [], category: null };
+    api.knots.set(id, { id, revision: ++api.revision });
+    api.attrs.set(id, { ...api.seal(attrs, "knot_attributes"), owner_id: "u1", key_version: 1, revision: ++api.revision, updated_at: new Date().toISOString() });
+  }
+  await page.goto("/knots");
+  await expect(card(page, "Note 0")).toBeVisible({ timeout: 30_000 });
+  const scroller = page.locator(".drawer-content");
+  for (const at of [0.5, 1]) {
+    await scroller.evaluate((el, f) => (el.scrollTop = (el.scrollHeight - el.clientHeight) * f), at);
+    await page.waitForTimeout(300);
+    const boxes = await page.locator(".card").evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect().toJSON()));
+    for (let a = 0; a < boxes.length; a++)
+      for (let b = a + 1; b < boxes.length; b++) {
+        const [p, q] = [boxes[a]!, boxes[b]!];
+        const overlap = p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+        expect(overlap, `cards ${a} and ${b} overlap at ${at}`).toBe(false);
+      }
+  }
+  await expect(card(page, "Note 199")).toBeVisible();
+  await page.screenshot({ path: "test-results/virtual-phone-bottom.png" });
 });

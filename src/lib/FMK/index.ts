@@ -9,14 +9,7 @@ const FMK = {
   b64enc_urlsafe: crypto.b64enc_urlsafe,
   b64dec: crypto.b64dec,
   b64dec_urlsafe: crypto.b64dec_urlsafe,
-  api: {
-    BASE_URL: api.API_URL,
-    KNOT_URL: api.KNOT_URL,
-    req: api.apiRequest,
-    get: api.apiGet,
-    put: api.apiPut,
-    delete: api.apiDelete,
-  },
+  api: api.api,
   auth: {
     login: api.login,
     register: api.register,

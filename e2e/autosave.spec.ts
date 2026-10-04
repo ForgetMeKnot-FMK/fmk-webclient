@@ -137,3 +137,26 @@ test("26. a blank new knot is never saved; an emptied existing one is", async ({
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
 });
+
+test("29. the editor's title changes only after the attributes are saved", async ({ page, api }) => {
+  const title = page.locator(".card-body h2");
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.keyboard.type("First title");
+  await page.waitForTimeout(300);
+  await expect(title).toHaveCount(0); // typed, not saved yet
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("POST", "/knot/k1/attr").length).toBe(1);
+  await expect(title).toHaveText("First title");
+
+  await page.keyboard.press("Home");
+  await page.keyboard.type("New ");
+  await page.waitForTimeout(300);
+  await expect(title).toHaveText("First title");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("PUT", "/knot/k1/attr").length).toBe(1);
+  await expect(title).toHaveText("New First title");
+
+  await page.goto("/editor/k1"); // an opened knot shows its title right away
+  await expect(title).toHaveText("New First title");
+});

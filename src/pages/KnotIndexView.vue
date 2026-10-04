@@ -1,21 +1,42 @@
 <script setup lang="ts">
 import KnotCard from "@/components/KnotCard.vue";
+import IndexBreadcrumbs from "@/components/IndexBreadcrumbs.vue";
+import KnotInfoDialog from "@/components/KnotInfoDialog.vue";
+import KnotSearchBar from "@/components/KnotSearchBar.vue";
+import KnotSidebar from "@/components/KnotSidebar.vue";
+import NewKnotFab from "@/components/NewKnotFab.vue";
+import SearchSkeleton from "@/components/SearchSkeleton.vue";
 import SelectionBar from "@/components/SelectionBar.vue";
-import type { KnotMeta } from "@/lib/FMK/crypto";
+import VirtualMasonry from "@/components/VirtualMasonry.vue";
+import TrashList from "@/components/TrashList.vue";
+import { dragOptions as longPressDragOptions } from "@/composables/useLongPress";
+import { useTaxonomy } from "@/composables/useTaxonomy";
+import { metaOf, type KnotMeta } from "@/lib/FMK/crypto";
+import { buildSearchIndex, searchMatcher } from "@/lib/knotSearch";
+import { useMasonryColumns } from "@/lib/masonry";
 import { useKnotsStore, type KnotCardData } from "@/stores/knots";
-import { onKeyStroke } from "@vueuse/core";
-import { computed, onMounted, reactive, ref, watch } from "vue";
-import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
+import { useSearchStore } from "@/stores/search";
+import { useSyncStore } from "@/stores/sync";
+import { onKeyStroke, useMediaQuery } from "@vueuse/core";
+import { computed, onMounted, provide, reactive, ref, useTemplateRef, watch } from "vue";
+import { useRoute } from "vue-router";
 
 const knots = useKnotsStore();
+const sync = useSyncStore();
+// Keep-style masonry: columns for the width available
+const area = useTemplateRef<HTMLElement>("area");
+// The scrolling element: VirtualMasonry renders only the cards in its view
+provide("knotsScroller", useTemplateRef<HTMLElement>("scroller"));
+const layout = useMasonryColumns(area);
 const loading = ref(!knots.loaded);
 const error = ref("");
 
 // Cached cards render instantly (needed for the editor → card morph on return);
-// the list is then refreshed in the background
+// the list is then brought up to date in the background (everything on the first visit,
+// then only what changed)
 onMounted(async () => {
   try {
-    await knots.loadIndex();
+    await sync.pull();
   } catch {
     if (!knots.loaded) error.value = "Couldn't load your knots.";
   } finally {
@@ -31,24 +52,63 @@ async function updateMeta(card: KnotCardData, meta: KnotMeta) {
   }
 }
 
-// Keep-style sections: pinned (highest pinOrder first), then the rest (most recent first)
-const pinned = computed(() =>
-  knots.cards.filter((c) => c.pinned).sort((a, b) => (b.pinOrder ?? 0) - (a.pinOrder ?? 0)),
-);
-const others = computed(() =>
-  knots.cards.filter((c) => !c.pinned).sort((a, b) => b.updatedAt - a.updatedAt),
+// --- Sidebar (DaisyUI drawer): icons only on large screens until expanded, an overlay below ---
+const DRAWER = "knots-drawer"; // the toggle's id; App.vue's phone button points to it too
+const drawerOpen = ref(false);
+const large = useMediaQuery("(min-width: 64rem)"); // Tailwind's lg
+const route = useRoute();
+// Picking a filter closes the overlay (the expanded sidebar on large screens stays)
+watch(
+  () => route.query,
+  () => !large.value && (drawerOpen.value = false),
 );
 
-// Writable copy for drag and drop; re-synced whenever pins change
-const pinnedList = ref<KnotCardData[]>([]);
-watch(pinned, (p) => (pinnedList.value = [...p]), { immediate: true });
+// The filter, from the URL: ?category=<id> (with its subcategories) or "none", ?label=<id>,
+// ?tag=<name>, or ?trash=1 (a different list: TrashList)
+const { categoryPath, withSubcategories } = useTaxonomy();
+const trash = computed(() => route.query.trash === "1");
+// The search bar narrows the sidebar's filter further (both must match)
+// Applied a moment after typing stops (see stores/search.ts)
+const searchStore = useSearchStore();
+const searchIndex = computed(() => buildSearchIndex(knots.cards));
+const searchMatches = computed(() => {
+  const { category } = searchStore.applied;
+  return searchMatcher(
+    searchStore.applied,
+    category ? withSubcategories(category) : [],
+    searchIndex.value,
+  );
+});
+const filterMatches = computed((): ((c: KnotCardData) => boolean) => {
+  const { category, label, tag } = route.query;
+  if (category === "none") return (c) => !categoryPath(c.category).length;
+  if (typeof category === "string") {
+    const ids = withSubcategories(category);
+    return (c) => !!c.category && ids.includes(c.category);
+  }
+  if (typeof label === "string") return (c) => c.labels.includes(label);
+  if (typeof tag === "string") return (c) => c.tags.includes(tag);
+  return () => true;
+});
+const matches = computed(
+  () => (c: KnotCardData) => filterMatches.value(c) && searchMatches.value(c),
+);
+
+// Keep-style sections, each in its own manual order (highest first): pinned, then the rest
+const orderOf = (c: KnotCardData) => c.order ?? c.updatedAt;
+const section = (isPinned: boolean) =>
+  knots.cards
+    .filter((c) => c.pinned === isPinned && matches.value(c))
+    .sort((a, b) => orderOf(b) - orderOf(a));
+const pinned = computed(() => section(true));
+const others = computed(() => section(false));
 
 // --- Multi-select (hold, Ctrl/Cmd+click; click toggles while selecting) ---
 const selected = reactive(new Set<string>());
 const selecting = computed(() => selected.size > 0); // the bar hides once nothing is selected
 // In on-screen order, so bulk pinning keeps the order you see
 const selectedCards = computed(() =>
-  [...pinnedList.value, ...others.value].filter((c) => selected.has(c.id)),
+  [...pinned.value, ...others.value].filter((c) => selected.has(c.id)),
 );
 const allPinned = computed(() => selectedCards.value.every((c) => c.pinned));
 
@@ -62,17 +122,24 @@ async function bulk(update: (c: KnotCardData, i: number) => KnotMeta) {
   await Promise.all(selectedCards.value.map((c, i) => updateMeta(c, update(c, i))));
   clearSelection();
 }
-// Newly pinned land on top, keeping their on-screen order
+// Knots that change section land on top of it, keeping their on-screen order
 function pinSelected(pin: boolean) {
   const now = Date.now();
   return bulk((c, i) => ({
-    color: c.color,
+    ...metaOf(c),
     pinned: pin,
-    pinOrder: pin ? (c.pinned ? c.pinOrder : now - i) : null,
+    order: c.pinned === pin ? c.order : now - i,
   }));
 }
-const colorSelected = (color: string | null) =>
-  bulk((c) => ({ color, pinned: c.pinned, pinOrder: c.pinOrder }));
+const colorSelected = (color: string | null) => bulk((c) => ({ ...metaOf(c), color }));
+
+// --- Info dialog: from a card's menu, or the selection bar with one knot selected ---
+const infoId = ref<string | null>(null);
+const infoCard = computed(() => knots.cards.find((c) => c.id === infoId.value) ?? null);
+function organizeSelected() {
+  infoId.value = [...selected][0] ?? null;
+  clearSelection();
+}
 
 async function deleteSelected() {
   const failed = await knots.deleteKnots([...selected]);
@@ -80,12 +147,28 @@ async function deleteSelected() {
   if (failed) error.value = `Couldn't delete ${failed} knot(s).`;
 }
 
+// Each section is its own list: cards reorder within it, never across (pinning is a button).
+// A hold selects first; moving on drags (useLongPress) and ends the selection
+const dragOptions = {
+  dragClass: "rotate-2",
+  fallbackClass: "knot-drag-float", // the copy under the finger (touch; main.css)
+  ...longPressDragOptions,
+};
+
+// While dragging (VirtualMasonry), the dragged card shows as an empty slot (KnotCard's dropSlot)
+// and the card it would take the place of gets a ring. Bound through Vue rather than Sortable's
+// ghostClass: clearing the selection re-renders the card, and would wipe a class Sortable added
+
+// Fires once the card actually moves (not on the hold): the press was meant as a drag
+function onDragStart() {
+  clearSelection();
+}
+
 // Some browsers fire a click on the card when it's released; swallow that one click so it doesn't open
 let justDragged = false;
-function onDragEnd(e: SortableEvent) {
+function onDragEnd() {
   justDragged = true;
   setTimeout(() => (justDragged = false));
-  onPinnedReorder(e);
 }
 function blockClickAfterDrag(e: MouseEvent) {
   if (!justDragged) return;
@@ -93,99 +176,156 @@ function blockClickAfterDrag(e: MouseEvent) {
   e.stopPropagation();
 }
 
-// After a drop, give only the moved card a pinOrder between its new neighbours: one save per drag
-async function onPinnedReorder(e: SortableEvent) {
-  const i = e.newIndex;
-  if (i === undefined || i === e.oldIndex) return;
-  const list = pinnedList.value;
+// After a drop, give only the moved card an order between its new neighbours: one save per drag.
+// `list`: the section in its new order (from VirtualMasonry)
+async function onReorder(list: KnotCardData[], i: number) {
   const card = list[i];
   if (!card) return;
-  const above = list[i - 1]?.pinOrder; // higher pinOrder = earlier
-  const below = list[i + 1]?.pinOrder;
-  const pinOrder =
-    above != null && below != null
-      ? (above + below) / 2
-      : above != null
-        ? above - 1
-        : (below ?? 0) + 1;
-  await updateMeta(card, { ...card, pinOrder });
+  const above = list[i - 1]; // higher order = earlier
+  const below = list[i + 1];
+  const order =
+    above && below
+      ? (orderOf(above) + orderOf(below)) / 2
+      : above
+        ? orderOf(above) - 1
+        : below
+          ? orderOf(below) + 1
+          : orderOf(card);
+  await updateMeta(card, { ...metaOf(card), order });
 }
 </script>
 
 <template>
-  <div class="h-full overflow-auto p-4">
-    <div class="sticky top-0 z-20 -mx-4 px-4 py-4 bg-base-100">
-      <div class="h-12">
-        <SelectionBar
-          v-if="selecting"
-          :count="selected.size"
-          :all-pinned="allPinned"
-          @clear="clearSelection"
-          @pin="pinSelected"
-          @color="colorSelected"
-          @delete="deleteSelected"
-        />
-        <div v-else class="flex items-center justify-between mb-4">
-          <h1 class="text-2xl font-bold">Knots</h1>
-          <RouterLink to="/editor" class="btn btn-sm">New knot</RouterLink>
+  <!-- No top padding: the sticky header would stick below it, leaving a gap cards show through.
+       Phones: no header (the floating button creates knots) except the selection bar while selecting,
+       laid over the app bar like Keep's (same height), so the cards never shift under a holding finger;
+       room at the bottom so the button doesn't cover the last cards -->
+  <div class="drawer lg:drawer-open h-full">
+    <input :id="DRAWER" v-model="drawerOpen" type="checkbox" class="drawer-toggle" />
+    <div
+      ref="scroller"
+      class="drawer-content min-w-0 h-full overflow-auto px-4 pb-4 max-sm:pt-4 max-sm:pb-24"
+    >
+      <div
+        class="sticky top-0 z-20 -mx-4 px-4 py-4 bg-base-100 max-sm:fixed max-sm:inset-x-0 max-sm:z-40 max-sm:mx-0 max-sm:min-h-18 max-sm:py-3 max-sm:bg-base-200"
+        :class="{ 'max-sm:hidden': !selecting }"
+      >
+        <!-- Same width as the cards below, so the header lines up with them -->
+        <div class="h-12" :style="layout.boardStyle">
+          <SelectionBar
+            v-if="selecting"
+            :count="selected.size"
+            :all-pinned="allPinned"
+            @clear="clearSelection"
+            @pin="pinSelected"
+            @color="colorSelected"
+            @delete="deleteSelected"
+            @organize="organizeSelected"
+          />
+          <div v-else class="flex items-center justify-between gap-2">
+            <IndexBreadcrumbs class="shrink" />
+            <KnotSearchBar v-if="!trash" hotkey class="max-sm:hidden w-80" />
+            <RouterLink to="/editor" class="btn btn-sm shrink-0">New knot</RouterLink>
+          </div>
         </div>
       </div>
-    </div>
 
-    <div v-if="loading" class="flex justify-center">
-      <span class="loading loading-spinner"></span>
-    </div>
-    <div v-else-if="error" role="alert" class="alert mb-4">{{ error }}</div>
-    <p v-if="!loading && !knots.cards.length" class="text-base-content/60">No knots yet.</p>
-
-    <section v-if="pinnedList.length" class="mb-6">
-      <h2 class="text-sm font-semibold text-base-content/60 mb-2">Pinned</h2>
-      <div @click.capture="blockClickAfterDrag">
-        <VueDraggable
-          v-model="pinnedList"
-          class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-          :animation="200"
-          ghost-class="opacity-30"
-          chosen-class="shadow-xl"
-          drag-class="rotate-2"
-          :delay="150"
-          :delay-on-touch-only="true"
-          :disabled="selecting"
-          @end="onDragEnd"
-        >
-          <KnotCard
-            v-for="c in pinnedList"
-            :key="c.id"
-            :card="c"
-            draggable
-            :selected="selected.has(c.id)"
-            :selecting="selecting"
-            @toggle="toggle(c.id)"
-            @update:meta="(m) => updateMeta(c, m)"
-          />
-        </VueDraggable>
+      <div v-if="loading" class="flex justify-center">
+        <span class="loading loading-spinner"></span>
       </div>
-    </section>
+      <div v-else-if="error" role="alert" class="alert mb-4">{{ error }}</div>
+      <!-- Phones have no header (except while selecting): the breadcrumbs go here -->
+      <IndexBreadcrumbs class="sm:hidden -mt-2 mb-2" />
+      <KnotSearchBar v-if="!trash" class="sm:hidden mb-4" />
+      <TrashList v-if="trash" />
+      <p v-else-if="!loading && !pinned.length && !others.length" class="text-base-content/60">
+        {{ knots.cards.length ? "No knots here." : "No knots yet." }}
+      </p>
 
-    <section v-if="others.length" class="mb-6">
-      <h2 v-if="pinnedList.length" class="text-sm font-semibold text-base-content/60 mb-2">
-        Others
-      </h2>
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        <KnotCard
-          v-for="c in others"
-          :key="c.id"
-          :card="c"
-          :selected="selected.has(c.id)"
-          :selecting="selecting"
-          @toggle="toggle(c.id)"
-          @update:meta="(m) => updateMeta(c, m)"
-        />
+      <!-- Measured even in the trash: the header above lines up with it -->
+      <div ref="area">
+        <div v-show="!trash" class="relative" :style="layout.boardStyle">
+          <!-- While a search is pending: placeholders over the grid -->
+          <SearchSkeleton :grid-style="layout.gridStyle" />
+          <div>
+            <section v-if="pinned.length" class="mb-6">
+              <h2 class="text-sm font-semibold text-base-content/60 mb-2">Pinned</h2>
+              <div @click.capture="blockClickAfterDrag">
+                <VirtualMasonry
+                  :items="pinned"
+                  :columns="layout.columns"
+                  :gap="layout.gap"
+                  :card-width="layout.cardWidth"
+                  :drag-options="dragOptions"
+                  @start="onDragStart"
+                  @end="onDragEnd"
+                  @reorder="onReorder"
+                >
+                  <template #default="{ item: c, dragging, target }">
+                    <KnotCard
+                      :card="c"
+                      draggable
+                      :selected="selected.has(c.id)"
+                      :selecting="selecting"
+                      :drop-slot="dragging"
+                      :class="{ 'ring-2 ring-primary/60': target }"
+                      @toggle="toggle(c.id)"
+                      @update:meta="(m) => updateMeta(c, m)"
+                      @info="infoId = c.id"
+                    />
+                  </template>
+                </VirtualMasonry>
+              </div>
+            </section>
+
+            <section v-if="others.length" class="mb-6">
+              <h2 v-if="pinned.length" class="text-sm font-semibold text-base-content/60 mb-2">
+                Others
+              </h2>
+              <div @click.capture="blockClickAfterDrag">
+                <VirtualMasonry
+                  :items="others"
+                  :columns="layout.columns"
+                  :gap="layout.gap"
+                  :card-width="layout.cardWidth"
+                  :drag-options="dragOptions"
+                  @start="onDragStart"
+                  @end="onDragEnd"
+                  @reorder="onReorder"
+                >
+                  <template #default="{ item: c, dragging, target }">
+                    <KnotCard
+                      :card="c"
+                      draggable
+                      :selected="selected.has(c.id)"
+                      :selecting="selecting"
+                      :drop-slot="dragging"
+                      :class="{ 'ring-2 ring-primary/60': target }"
+                      @toggle="toggle(c.id)"
+                      @update:meta="(m) => updateMeta(c, m)"
+                      @info="infoId = c.id"
+                    />
+                  </template>
+                </VirtualMasonry>
+              </div>
+            </section>
+          </div>
+        </div>
       </div>
-    </section>
 
-    <p v-if="knots.unreadable" class="text-sm text-base-content/60">
-      {{ knots.unreadable }} knot(s) couldn't be decrypted.
-    </p>
+      <p v-if="knots.unreadable" class="text-sm text-base-content/60">
+        {{ knots.unreadable }} knot(s) couldn't be decrypted.
+      </p>
+
+      <KnotInfoDialog
+        :card="infoCard"
+        @update:meta="(m) => infoCard && updateMeta(infoCard, m)"
+        @close="infoId = null"
+      />
+
+      <!-- Hidden while selecting, like Keep -->
+      <NewKnotFab v-if="!selecting" />
+    </div>
+    <KnotSidebar :drawer="DRAWER" />
   </div>
 </template>

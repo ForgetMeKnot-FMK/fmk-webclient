@@ -4,19 +4,162 @@
   themes: all;
 }
 
-::view-transition-group(*) {
-  animation-duration: 200ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+/* --- Typography: Libron (self-hosted) for all text; code stays monospace --- */
+@font-face {
+  font-family: "Libron";
+  src: url("./fonts/libron/Libron-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Libron";
+  src: url("./fonts/libron/Libron-Italic.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Libron";
+  src: url("./fonts/libron/Libron-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Libron";
+  src: url("./fonts/libron/Libron-BoldItalic.woff2") format("woff2");
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+/* Logo only: Pacifico (OFL, from @fontsource/pacifico, imported in main.ts), a rounded script */
+.logo {
+  font-family: "Pacifico", cursive;
+  font-weight: normal; /* the font has one weight: no faux bold */
+  color: var(--color-base-content);
 }
 
-/* Card ↔ editor: the box morphs, but its contents keep their real size
-   (pinned top-left, clipped) instead of being stretched; the card fades out, the editor in */
+/* Unlayered, so it wins over the theme defaults of the Tailwind import */
+:root {
+  --font-sans: "Libron", ui-serif, Georgia, serif; /* serif fallbacks: Libron is a slab serif */
+}
+/* Libron's large x-height looks cramped at the usual tight heading line-heights (1.2-1.33).
+   Unlayered: beats Tailwind's text-* line-heights; the Vizel rule matches Vizel's own specificity */
+h1, h2, h3, h4, h5, h6,
+.card-title,
+.vizel-editor :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.35;
+}
+
+/* Label chip, like Keep's: a small gray pill (on cards and in the Info dialog) */
+.knot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  border-radius: 9999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+}
+
+/* Card preview as rendered Markdown (see KnotCard): compact, small headings, no big gaps */
+.knot-preview > * + * {
+  margin-top: 0.375rem;
+}
+.knot-preview :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+  font-weight: 600;
+}
+.knot-preview ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.knot-preview ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+.knot-preview blockquote {
+  border-left: 2px solid color-mix(in oklab, var(--color-base-content) 20%, transparent);
+  padding-left: 0.5rem;
+  font-style: italic;
+}
+.knot-preview :is(code, pre) {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  border-radius: 0.25rem;
+}
+.knot-preview code {
+  padding: 0 0.25rem;
+}
+.knot-preview pre {
+  padding: 0.375rem 0.5rem;
+  overflow: hidden;
+}
+.knot-preview pre code {
+  padding: 0;
+  background: none;
+}
+.knot-preview table {
+  font-size: 0.85em;
+}
+.knot-preview :is(th, td) {
+  padding: 0 0.375rem 0 0;
+  text-align: left;
+}
+
+/* --- View transitions (see lib/viewTransitions.ts) ---
+   html[data-vt] tells the direction: open (card → editor), close (editor → index), page (anything else) */
+:root {
+  --vt-duration: 180ms;
+  /* Fast start, long settle: most of the movement happens in the first frames */
+  --vt-ease: cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+:root[data-vt="open"] {
+  --vt-duration: 240ms;
+}
+
+::view-transition-group(*) {
+  animation-duration: var(--vt-duration);
+  animation-timing-function: var(--vt-ease);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--vt-duration);
+}
+
+/* The navbar stays put while the page underneath changes */
+.app-nav {
+  view-transition-name: app-nav;
+}
+
+/* The page behind the knot recedes (dims, shrinks slightly) on open, and comes back on close */
+:root[data-vt="open"]::view-transition-old(root) {
+  animation: vt-recede var(--vt-duration) var(--vt-ease) both;
+}
+:root[data-vt="close"]::view-transition-new(root) {
+  animation: vt-recede var(--vt-duration) var(--vt-ease) reverse both;
+}
+
+/* Card ↔ editor (container transform): a solid, lifted box morphs between the two;
+   contents keep their real size (pinned top-left, clipped): the card fades out, the editor in */
 .knot-vt {
   view-transition-class: knot;
+}
+/* The name (set inline as --knot-vt) applies only while a transition runs: a view-transition-name
+   always makes a stacking context, which would trap the card's color menu under later cards */
+:root[data-vt] .knot-vt {
+  view-transition-name: var(--knot-vt, none);
 }
 ::view-transition-group(*.knot) {
   overflow: clip;
   border-radius: var(--radius-box);
+  background-color: var(--color-base-100);
+  box-shadow: 0 12px 32px -8px color-mix(in oklch, var(--color-base-content) 25%, transparent);
 }
 ::view-transition-old(*.knot),
 ::view-transition-new(*.knot) {
@@ -27,31 +170,78 @@
   mix-blend-mode: normal;
 }
 ::view-transition-old(*.knot) {
-  animation: knot-vt-out 700ms ease-out both;
+  animation: vt-fade-out calc(var(--vt-duration) * 0.4) linear both;
 }
 ::view-transition-new(*.knot) {
-  animation: knot-vt-in 1500ms ease-in 300ms both;
+  animation: vt-fade-in calc(var(--vt-duration) * 0.7) linear calc(var(--vt-duration) * 0.3) both;
 }
-@keyframes knot-vt-out {
+
+@keyframes vt-recede {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes vt-fade-out {
   to {
     opacity: 0;
   }
 }
-@keyframes knot-vt-in {
+@keyframes vt-fade-in {
   from {
     opacity: 0;
   }
 }
 
+/* --- Drag to reorder: where the card will land shows as an empty, dashed slot of the same size,
+   not a faded copy of the card. An outline, not a border: the size must not change (masonry) */
+.knot-drop-slot {
+  background: color-mix(in oklch, var(--color-base-content) 5%, transparent) !important;
+  border-color: transparent !important;
+  outline: 2px dashed color-mix(in oklch, var(--color-base-content) 30%, transparent);
+  outline-offset: -1px;
+  box-shadow: none !important; /* chosen shadow, selection ring */
+}
+.knot-drop-slot > * {
+  visibility: hidden;
+}
+/* The copy under the finger is taken as the drag starts, while a long press still has the card
+   selected: lifted, without the selection marks */
+.knot-drag-float {
+  box-shadow: 0 12px 32px -8px color-mix(in oklch, var(--color-base-content) 30%, transparent) !important;
+}
+.knot-drag-float .knot-badge {
+  display: none;
+}
+
 /* Map Vizel's theme variables to the active DaisyUI theme */
+/* --- Text contrast: themes' full text color is harsh on their background; text uses a softened
+   mix instead (85% text, 15% background, so it stays opaque and works in light and dark themes).
+   Colored buttons (primary, error, ...) keep their own contrast */
+body {
+  --text: color-mix(in oklab, var(--color-base-content) 85%, var(--color-base-100));
+  color: var(--text);
+}
+.btn:not(.btn-primary, .btn-secondary, .btn-accent, .btn-neutral, .btn-info, .btn-success, .btn-warning, .btn-error) {
+  --btn-fg: var(--text);
+}
+/* Only the active tab: inactive ones keep DaisyUI's dimmer color */
+.tab.tab-active {
+  color: var(--text);
+}
+
 body {
   --vizel-primary: var(--color-primary);
   --vizel-primary-hover: var(--color-primary);
+  --vizel-primary-foreground: var(--color-primary-content); /* e.g. a checked task's tick */
   --vizel-background: var(--color-base-100);
-  --vizel-foreground: var(--color-base-content);
+  --vizel-foreground: var(--text);
   --vizel-border: var(--color-base-300);
   --vizel-muted: var(--color-base-200);
   --vizel-accent: var(--color-base-200);
+  --vizel-font-sans: var(--font-sans);
+  /* The card already pads the editor: text lines up with the header and toolbar */
+  --vizel-editor-padding: 0.5rem 0;
 }
 
 .vizel-code-block {
@@ -59,6 +249,52 @@ body {
 }
 
 /* Hiccups */
+/* Tiptap parks Vizel's drag handle at the editor's top-left until the first hover (and Vizel
+   shows it faintly there): only show it while it's on a block, or being dragged */
+.vizel-drag-handle:not(.is-visible, [data-dragging="true"]) {
+  visibility: hidden;
+}
+/* Task lists: Vizel hangs the checkbox in the list's left padding, which is exactly where the drag
+   handle appears (left of the hovered block), covering it. Keep the checkbox in the text column
+   instead, like the start of any other block, so the handle sits to its left. (Nested items
+   then line up under their parent's text, as before) */
+.vizel-editor ul.vizel-task-list {
+  padding-inline-start: 0;
+}
+.vizel-editor .vizel-task-item > label {
+  margin-inline-start: 0;
+  justify-content: flex-start;
+  /* Exactly one text line tall (same line-height as Vizel's paragraphs), with the box centered
+     in it: Vizel's fixed 0.3rem top margin drifts off the text as font size changes */
+  line-height: 1.7;
+  height: 1lh;
+}
+.vizel-editor .vizel-task-item > label > input[type="checkbox"] {
+  margin-top: 0;
+}
+/* The tick: sized from the box and centered in it (Vizel places it with fixed pixel offsets) */
+.vizel-editor .vizel-task-item > label > input[type="checkbox"]:checked::after {
+  left: 50%;
+  top: 47%;
+  width: 34%;
+  height: 64%;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+/* Tiptap's bubble menu sits in the layout while hidden (before its first show), and is wider
+   than a phone: take it out while hidden, and keep it within the screen when shown */
+.vizel-bubble-menu[style*="visibility: hidden"] {
+  display: none;
+}
+.vizel-bubble-menu {
+  /* Tiptap sets max-content only after positioning it the first time: measure the same width from the start */
+  width: max-content;
+  /* Narrower than the editor card (screen minus 2rem), which it's kept inside */
+  max-width: calc(100vw - 2.5rem);
+}
+.vizel-bubble-menu-toolbar {
+  flex-wrap: wrap;
+}
+
 /* Splitpanes default theme uses fixed light colors; follow DaisyUI instead */
 body .default-theme.splitpanes .splitpanes__pane,
 body .default-theme.splitpanes .splitpanes__splitter {

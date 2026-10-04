@@ -5,7 +5,8 @@ import { keymap } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
 import { vscodeKeymap } from "@replit/codemirror-vscode-keymap";
 import { EditorView, basicSetup } from "codemirror";
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useSettingsStore } from "@/stores/settings";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 const props = defineProps<{ modelValue: string }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
@@ -13,10 +14,14 @@ const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const el = ref<HTMLElement>();
 let view: EditorView | undefined;
 
-// Keybinding mode, swappable at runtime
+// Keybinding mode, swappable at runtime; remembered per device (settings store)
 const modes = { vscode: "VS Code", vim: "Vim" } as const;
 type Mode = keyof typeof modes;
-const mode = ref<Mode>("vim");
+const settings = useSettingsStore();
+const mode = computed<Mode>({
+  get: () => (settings.plainEditorVim ? "vim" : "vscode"),
+  set: (m) => (settings.plainEditorVim = m === "vim"),
+});
 const keybindings = new Compartment();
 const keybindingsFor = (m: Mode) => (m === "vim" ? vim({ status: true }) : keymap.of(vscodeKeymap));
 
@@ -28,15 +33,18 @@ watch(mode, (m) => {
 // Follow the active DaisyUI theme
 const theme = EditorView.theme({
   "&": {
+    height: "100%", // fills its box; the document scrolls inside (.cm-scroller)
     backgroundColor: "var(--color-base-100)",
-    color: "var(--color-base-content)",
+    color: "var(--text)",
     isolation: "isolate",
   },
+  // Same font as the rich editor: it's the same knot text
+  ".cm-scroller": { fontFamily: "var(--font-sans)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--color-base-content)" },
   ".cm-content": { caretColor: "var(--color-base-content)" },
   ".cm-gutters": {
     backgroundColor: "var(--color-base-200)",
-    color: "var(--color-base-content)",
+    color: "var(--text)",
     border: "none",
   },
   ".cm-activeLine, .cm-activeLineGutter": {
@@ -49,7 +57,7 @@ const theme = EditorView.theme({
     background: "var(--color-primary) !important",
     color: "var(--color-primary-content) !important",
   },
-  ".cm-panels": { backgroundColor: "var(--color-base-200)", color: "var(--color-base-content)" },
+  ".cm-panels": { backgroundColor: "var(--color-base-200)", color: "var(--text)" },
 });
 
 onMounted(() => {
@@ -76,7 +84,7 @@ onBeforeUnmount(() => view?.destroy());
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
+  <div class="flex flex-col gap-2 min-h-0">
     <div class="join">
       <button
         v-for="(label, m) in modes"
@@ -89,6 +97,6 @@ onBeforeUnmount(() => view?.destroy());
       </button>
     </div>
 
-    <div ref="el" class="rounded-box border border-base-300 overflow-hidden"></div>
+    <div ref="el" class="flex-1 min-h-0 rounded-box border border-base-300 overflow-hidden"></div>
   </div>
 </template>

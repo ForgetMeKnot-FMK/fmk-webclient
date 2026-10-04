@@ -41,15 +41,40 @@ interface Knot {
   encrypted_title: string;
   encrypted_title_iv: string;
   key_version: number;
+  // The user's revision when this knot was last written (see the API's "Revisions & sync")
+  revision: number;
+  created_at: string;
+  updated_at: string;
 }
 
 interface LoginError {
   message: string;
 }
 
+// Options for one API request
+interface FMKRequestOptions {
+  // Send the session's Bearer header (default true; false for register, prelogin and login)
+  auth?: boolean;
+  // Let the request finish if the page closes (autosave). Browsers cap such bodies at 64 KB
+  keepalive?: boolean;
+}
+
+// A non-2xx API response
+interface FMKApiError extends Error {
+  status: number;
+  // The parsed JSON response, if any
+  body: unknown;
+}
+
+// The server API. Paths are relative to `baseUrl` (e.g. "/knot/abc/attr"); bodies are JSON both
+// ways, and an empty response (e.g. 204) resolves to undefined. Every call rejects with an
+// FMKApiError on a non-2xx response
 interface FMKAPI {
-  BASE_URL: string;
-  req: (endpoint: string, payload: object) => Promise<Response>;
+  readonly baseUrl: string;
+  get<T>(path: string, options?: FMKRequestOptions): Promise<T>;
+  post<T = void>(path: string, body: unknown, options?: FMKRequestOptions): Promise<T>;
+  put<T = void>(path: string, body: unknown, options?: FMKRequestOptions): Promise<T>;
+  delete<T = void>(path: string, options?: FMKRequestOptions): Promise<T>;
 }
 
 interface FMKCrypto {
@@ -71,7 +96,10 @@ interface FMKCrypto {
 interface KnotMeta {
   color: string | null;
   pinned: boolean;
-  pinOrder: number | null;
+  order: number | null;
+  tags: string[];
+  labels: string[];
+  category: string | null;
 }
 
 // Client-only JSON, encrypted under the master key into knot_attributes.data
@@ -87,6 +115,7 @@ interface KnotAttributesRow {
   data: string;
   data_iv: string;
   key_version: number;
+  revision: number;
   updated_at: string;
 }
 
@@ -101,14 +130,7 @@ interface FMKCore {
   b64enc_urlsafe: (bytes: Uint8Array) => string;
   b64dec: (encodedString: string) => Uint8Array;
   b64dec_urlsafe: (encodedString: string) => Uint8Array;
-  api: {
-    BASE_URL: string;
-    KNOT_URL: string;
-    req: (endpoint: string, payload: object) => Promise<Response>;
-    get: <T>(url: string) => Promise<T>;
-    put: (url: string, payload: unknown) => Promise<void>;
-    delete: (url: string) => Promise<void>;
-  };
+  api: FMKAPI;
   auth: {
     // Rejects with a LoginError
     login: (username: string, password: string) => Promise<FMKSession>;
@@ -143,7 +165,7 @@ interface FMKCore {
   };
   colors: {
     KNOT_COLORS: readonly KnotColor[];
-    cardColorClass: (color: string | null | undefined) => string;
+    cardColorClass: (color: string | null | undefined, fallback?: string) => string;
   };
 }
 
@@ -157,8 +179,11 @@ declare global {
 }
 
 export {
+  FMKAPI,
+  FMKApiError,
   FMKNewUserEncryptionDataEncoded,
   FMKNewUserEncryptionDataRaw,
+  FMKRequestOptions,
   FMKSession,
   Knot,
   LoginError

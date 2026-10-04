@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Icon } from "@iconify/vue";
 import { ref } from "vue";
 
 const themes = [
@@ -38,14 +39,14 @@ const themes = [
   "abyss",
   "silk",
 ];
-const defaultTheme: string = "bumblebee";
+const defaultTheme: string = "autumn";
 const current = ref(defaultTheme);
 </script>
 
 <template>
   <div class="dropdown dropdown-end">
-    <div tabindex="0" role="button" class="btn btn-sm">
-      {{ current }}
+    <div tabindex="0" role="button" class="btn btn-sm" title="Theme">
+      <Icon icon="lucide:sun-moon" />
       <svg
         width="12"
         height="12"
@@ -58,18 +59,23 @@ const current = ref(defaultTheme);
     </div>
     <ul
       tabindex="0"
-      class="dropdown-content bg-base-300 rounded-box z-30 w-52 p-2 shadow-2xl max-h-96 overflow-y-auto"
+      class="menu flex-nowrap dropdown-content bg-base-300 rounded-box z-30 w-52 p-2 shadow-2xl max-h-96 overflow-y-auto"
     >
+      <!-- The radio does the switching (DaisyUI theme-controller); the label shows it, ticking the current theme -->
       <li v-for="t in themes" :key="t">
-        <input
-          type="radio"
-          name="theme-dropdown"
-          class="theme-controller w-full btn btn-sm btn-block btn-ghost justify-start"
-          :aria-label="t"
-          :value="t"
-          :checked="t === defaultTheme"
-          @click="() => (current = t)"
-        />
+        <label class="justify-between" :class="{ 'menu-active': t === current }">
+          <input
+            type="radio"
+            name="theme-dropdown"
+            class="theme-controller sr-only"
+            :aria-label="t"
+            :value="t"
+            :checked="t === defaultTheme"
+            @change="current = t"
+          />
+          {{ t }}
+          <Icon v-if="t === current" icon="lucide:check" />
+        </label>
       </li>
     </ul>
   </div>

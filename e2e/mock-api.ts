@@ -41,12 +41,17 @@ function makeLoginResponses() {
   };
 }
 
-// In-memory stand-in for the Go API, installed per browser context
+// In-memory stand-in for the Go API, installed per browser context.
+// Like the server, every write adds 1 to `revision` and stamps it on the rows it changes
 export class MockApi {
   knots = new Map<string, Json>();
   attrs = new Map<string, Json>();
+  deleted = new Map<string, number>(); // knot id → the revision that deleted it
+  trash = new Map<string, { knot: Json; attr?: Json }>(); // deleted knots, for GET /knot/trash
+  userAttrs: Json | null = null;
+  revision = 0;
   calls: ApiCall[] = [];
-  indexDelayMs = 0; // simulate a slow GET /knot/attr: answered with the data as of the request
+  indexDelayMs = 0; // simulate a slow GET /sync (or /knot/attr): answered with the data as of the request
   writeDelayMs = 0; // simulate slow writes (POST/PUT/DELETE): stored and answered after the delay
   private nextId = 1;
   private auth!: ReturnType<typeof makeLoginResponses>;
@@ -55,6 +60,23 @@ export class MockApi {
     await sodium.ready;
     this.auth = makeLoginResponses();
     await context.route("**/api/v1/**", (route) => this.handle(route));
+  }
+
+  // The client's master key, for seal() and open(). Tests share one login (auth.setup.ts), so
+  // it is read from the page: `api.masterKey = await clientMasterKey(page)`
+  masterKey: Uint8Array | null = null;
+
+  // Encrypt / decrypt JSON with the master key, as the client does (`ad` names the field)
+  seal(value: unknown, ad: string) {
+    const key = this.masterKey!;
+    const iv = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+    const plain = JSON.stringify(value);
+    return { data: b64(sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, ad, null, iv, key)), data_iv: b64(iv) };
+  }
+  open(row: Json, ad: string): unknown {
+    const dec = (s: unknown) => sodium.from_base64(s as string, sodium.base64_variants.ORIGINAL);
+    const plain = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, dec(row.data), ad, dec(row.data_iv), this.masterKey!);
+    return JSON.parse(sodium.to_string(plain));
   }
 
   // Calls matching "METHOD /path" (path may be a RegExp)
@@ -86,7 +108,7 @@ export class MockApi {
     if (key === "POST /register") return json({}, 201);
     if (key === "POST /knot") {
       const id = `k${this.nextId++}`;
-      this.knots.set(id, { ...body, id, key_version: 1 });
+      this.knots.set(id, { ...body, id, key_version: 1, revision: ++this.revision, created_at: now, updated_at: now });
       return json(this.knots.get(id), 201);
     }
     if (key === "GET /knot/attr") {
@@ -94,12 +116,61 @@ export class MockApi {
       if (this.indexDelayMs) await new Promise((r) => setTimeout(r, this.indexDelayMs));
       return json(rows);
     }
+    if (key === "GET /sync") {
+      const since = Number(new URL(req.url()).searchParams.get("since"));
+      const changed = (row: Json) => (row.revision as number) > since;
+      const res = {
+        revision: this.revision,
+        knot_attributes: [...this.attrs].map(([id, a]) => ({ ...a, knot_id: id })).filter(changed),
+        knots: [...this.knots.values()].filter(changed).map((k) => k.id),
+        deleted: [...this.deleted].filter(([, r]) => r > since).map(([id]) => id),
+        user_attributes: this.userAttrs && changed(this.userAttrs) ? this.userAttrs : null,
+      };
+      if (this.indexDelayMs) await new Promise((r) => setTimeout(r, this.indexDelayMs));
+      return json(res);
+    }
+    if (key === "GET /knot/trash") {
+      const rows = [...this.trash]
+        .filter(([, t]) => t.attr)
+        .sort(([a], [b]) => this.deleted.get(b)! - this.deleted.get(a)!)
+        .map(([id, t]) => ({ ...t.attr, knot_id: id }));
+      return json(rows);
+    }
+    const restore = path.match(/^\/knot\/([^/]+)\/restore$/);
+    if (restore && req.method() === "POST") {
+      const id = restore[1]!;
+      const t = this.trash.get(id);
+      if (!t) return json({}, 404);
+      const revision = ++this.revision;
+      this.trash.delete(id);
+      this.deleted.delete(id);
+      this.knots.set(id, { ...t.knot, revision });
+      if (t.attr) this.attrs.set(id, { ...t.attr, revision });
+      return json({ revision, knot_attributes: t.attr ? { ...t.attr, revision, knot_id: id } : null });
+    }
+    if (path === "/user/attr") {
+      const row = this.userAttrs;
+      if (req.method() === "GET") return row ? json(row) : json({}, 404);
+      if (req.method() === "POST" && row) return json({ message: "exists" }, 409);
+      if (req.method() === "PUT" && !row) return json({}, 404);
+      if (req.method() === "PUT" && body!.revision !== row!.revision) return json(row, 409);
+      this.userAttrs = {
+        user_id: "u1",
+        data: body!.data,
+        data_iv: body!.data_iv,
+        key_version: 1,
+        revision: ++this.revision,
+        updated_at: now,
+      };
+      return json(this.userAttrs, req.method() === "POST" ? 201 : 200);
+    }
 
     const attr = path.match(/^\/knot\/([^/]+)\/attr$/);
     if (attr) {
       const id = attr[1]!;
       if (req.method() === "GET") return this.attrs.has(id) ? json({ ...this.attrs.get(id), knot_id: id }) : json({}, 404);
-      this.attrs.set(id, { ...body, owner_id: "u1", key_version: 1, updated_at: now });
+      if (!this.knots.has(id)) return json({}, 404);
+      this.attrs.set(id, { ...body, owner_id: "u1", key_version: 1, revision: ++this.revision, updated_at: now });
       return json({ ...this.attrs.get(id), knot_id: id }, req.method() === "POST" ? 201 : 200);
     }
 
@@ -109,11 +180,14 @@ export class MockApi {
       if (!this.knots.has(id)) return json({}, 404);
       if (req.method() === "GET") return json(this.knots.get(id));
       if (req.method() === "DELETE") {
+        // Soft delete: hidden from everything but GET /sync's `deleted` and the trash
+        this.trash.set(id, { knot: this.knots.get(id)!, attr: this.attrs.get(id) });
         this.knots.delete(id);
         this.attrs.delete(id);
-        return route.fulfill({ status: 204, headers: CORS });
+        this.deleted.set(id, ++this.revision);
+        return json({ revision: this.revision });
       }
-      this.knots.set(id, { ...this.knots.get(id), ...body, id });
+      this.knots.set(id, { ...this.knots.get(id), ...body, id, revision: ++this.revision, updated_at: now });
       return json(this.knots.get(id));
     }
 

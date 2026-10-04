@@ -5,7 +5,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
 const SESSION_COOKIE = "session";
-const COOKIE_OPTIONS = { path: "/", secure: false, sameSite: "strict" } as const; // no expiry: cleared when the browser closes
+const COOKIE_OPTIONS = { path: "/", secure: false, sameSite: "strict" } as const;
 
 export const useSessionStore = defineStore("session", () => {
   // Requires `await sodium.ready` before the store is used (see main.ts)
@@ -20,7 +20,10 @@ export const useSessionStore = defineStore("session", () => {
     // server did base64.RawURLEncoding (URL-safe, NO padding) → use URLSAFE_NO_PADDING here,
     // or the sha256(tokenHash) lookup will never match and every request 401s.
     const id = b64enc_urlsafe(token /* URLSAFE_NO_PADDING */);
-    cookies.set(SESSION_COOKIE, id, COOKIE_OPTIONS);
+    // Kept for a month, like the server's session, so reopening the browser doesn't log out
+    const expires = new Date();
+    expires.setMonth(expires.getMonth() + 1);
+    cookies.set(SESSION_COOKIE, id, { ...COOKIE_OPTIONS, expires });
     sessionId.value = id;
   }
 

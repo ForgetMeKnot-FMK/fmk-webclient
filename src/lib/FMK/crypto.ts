@@ -234,11 +234,15 @@ const decryptString = (data: Uint8Array, iv: Uint8Array): string => {
  * Knots
  */
 
-// User-controlled attributes (UI comes later)
+// User-controlled attributes
 type KnotMeta = {
   color: string | null;
   pinned: boolean;
-  pinOrder: number | null;
+  // Position within its section (pinned / others), higher first; null only before the first save
+  order: number | null;
+  tags: string[]; // free-form
+  labels: string[]; // label ids (user_attributes.knots.labels)
+  category: string | null; // category id (user_attributes.knots.categories)
 };
 
 // Client-only JSON, encrypted under the master key into knot_attributes.data
@@ -251,10 +255,29 @@ type KnotAttributesRow = {
   data: string;
   data_iv: string;
   key_version: number;
+  // The user's revision when this row was last written
+  revision: number;
   updated_at: string;
 };
 
-const DEFAULT_META: KnotMeta = { color: null, pinned: false, pinOrder: null };
+const DEFAULT_META: KnotMeta = {
+  color: null,
+  pinned: false,
+  order: null,
+  tags: [],
+  labels: [],
+  category: null,
+};
+
+// Only the KnotMeta fields of a card or attributes object (copies the arrays)
+const metaOf = (m: KnotMeta): KnotMeta => ({
+  color: m.color,
+  pinned: m.pinned,
+  order: m.order,
+  tags: [...m.tags],
+  labels: [...m.labels],
+  category: m.category,
+});
 
 const lines = (md: string) => md.split("\n").filter((l) => l.trim());
 // Title = first non-empty line, without heading markers
@@ -279,8 +302,23 @@ const open = (data: string, iv: string, key: Uint8Array, ad: string) => {
   return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, b64dec(data), ad, b64dec(iv), key);
 };
 
+// Older rows have `pinOrder` (pinned only) and no `order`: those keep their position, as the
+// last-edited time (how unsorted knots were ordered); the next attributes save stores it.
+// Rows from before tags, labels and categories get empty ones
 const decryptAttributes = (row: KnotAttributesRow, masterKey: Uint8Array): KnotAttributesData => {
-  return JSON.parse(sodium.to_string(open(row.data, row.data_iv, masterKey, "knot_attributes")));
+  const { pinOrder, ...data } = JSON.parse(
+    sodium.to_string(open(row.data, row.data_iv, masterKey, "knot_attributes")),
+  ) as Partial<KnotAttributesData> & { pinOrder?: number | null };
+  return {
+    ...DEFAULT_META,
+    title: "",
+    preview: "",
+    ...data,
+    tags: data.tags ?? [],
+    labels: data.labels ?? [],
+    category: data.category ?? null,
+    order: data.order ?? pinOrder ?? Date.parse(row.updated_at),
+  };
 };
 
 const unwrapKnotKey = (
@@ -299,7 +337,58 @@ const decryptContent = (
   );
 };
 
-export type { KnotAttributesData, KnotAttributesRow, KnotMeta };
+/**
+ * User attributes
+ */
+
+// Labels and categories of the user's knots (no UI yet). Knots point to them by id
+type KnotLabel = { name: string; color: string | null };
+type KnotCategory = { name: string; parentId: string | null; order: number };
+
+// Client-only JSON, encrypted under the master key into user_attributes.data.
+// Shared by all the user's devices (editor settings are per device, see stores/settings.ts)
+type UserAttributesData = {
+  knots: {
+    labels: Record<string, KnotLabel>;
+    categories: Record<string, KnotCategory>;
+  };
+};
+
+// user_attributes row as returned by the server ([]byte fields base64-encoded)
+type UserAttributesRow = {
+  user_id: string;
+  data: string;
+  data_iv: string;
+  key_version: number;
+  revision: number;
+  updated_at: string;
+};
+
+const emptyUserAttributes = (): UserAttributesData => ({ knots: { labels: {}, categories: {} } });
+
+// Missing fields (from an older client) get their empty defaults
+const decryptUserAttributes = (row: UserAttributesRow, masterKey: Uint8Array): UserAttributesData => {
+  const data = JSON.parse(
+    sodium.to_string(open(row.data, row.data_iv, masterKey, "user_attributes")),
+  ) as Partial<UserAttributesData>;
+  const empty = emptyUserAttributes();
+  return { ...data, knots: { ...empty.knots, ...data.knots } };
+};
+
+const encryptUserAttributes = (data: UserAttributesData, masterKey: Uint8Array) => {
+  const { data: encrypted, iv } = seal(JSON.stringify(data), masterKey, "user_attributes");
+  return { data: encrypted, data_iv: iv };
+};
+
+export type {
+  KnotAttributesData,
+  KnotAttributesRow,
+  KnotCategory,
+  KnotLabel,
+  KnotMeta,
+  UserAttributesData,
+  UserAttributesRow,
+};
 export {
   b64dec,
   b64dec_urlsafe,
@@ -308,11 +397,15 @@ export {
   decryptAttributes,
   decryptContent,
   decryptString,
+  decryptUserAttributes,
   DEFAULT_META,
+  emptyUserAttributes,
   encryptString,
+  encryptUserAttributes,
   generateAuthHash,
   generateMasterSecret,
   generateUserEncryptionData,
+  metaOf,
   open,
   previewOf,
   seal,
