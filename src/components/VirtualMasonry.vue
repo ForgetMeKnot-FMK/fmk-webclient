@@ -11,27 +11,27 @@ import { useElementSize, useEventListener, useTimeoutFn } from "@vueuse/core";
 import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { computed, inject, nextTick, ref, useTemplateRef, watch, type Ref } from "vue";
 
-/*
-A Keep-style masonry list that only renders the cards near the screen
-(@tanstack/vue-virtual, one lane per column). Cards are absolutely placed.
-
-1. The virtualizer puts each card in the shortest column, and keeps the
-   measured height of each card (by id).
-2. Only the cards in view, plus OVERSCAN on each side, are in the page. The
-   card being dragged always stays, even when scrolled away.
-3. The list sits somewhere inside the page's scrolling element (provided as
-   "knotsScroller"). It reports its own scroll offset: how far its top has
-   scrolled past the top of the view. So nothing above it has to be tracked.
-4. With `dragOptions`, the rendered cards can be dragged (SortableJS starts
-   the drag). Cards don't move aside during a drag (they are absolutely
-   placed), and Sortable's own drop index assumes they do, so it isn't used:
-   the card under the pointer is marked as the `target`, and on drop the
-   dragged card takes its place in the full list. `reorder` gets that list
-   and the new index; the cards then glide to their new spots.
-
-Example: 200 knots in 4 columns, 900px tall view: about 20 cards are visible,
-so about 60 are in the page. Scrolling swaps them as it goes.
-*/
+/**
+ * A Keep-style masonry list that only renders the cards near the screen
+ * (@tanstack/vue-virtual, one lane per column). Cards are absolutely placed.
+ *
+ * 1. The virtualizer puts each card in the shortest column, and keeps the
+ *    measured height of each card (by id).
+ * 2. Only the cards in view, plus OVERSCAN on each side, are in the page. The
+ *    card being dragged always stays, even when scrolled away.
+ * 3. The list sits somewhere inside the page's scrolling element (provided as
+ *    "knotsScroller"). It reports its own scroll offset: how far its top has
+ *    scrolled past the top of the view. So nothing above it has to be tracked.
+ * 4. With `dragOptions`, the rendered cards can be dragged (SortableJS starts
+ *    the drag). Cards don't move aside during a drag (they are absolutely
+ *    placed), and Sortable's own drop index assumes they do, so it isn't used:
+ *    the card under the pointer is marked as the `target`, and on drop the
+ *    dragged card takes its place in the full list. `reorder` gets that list
+ *    and the new index; the cards then glide to their new spots.
+ *
+ * Example: 200 knots in 4 columns, 900px tall view: about 20 cards are visible,
+ * so about 60 are in the page. Scrolling swaps them as it goes.
+ */
 const props = defineProps<{
   items: T[];
   columns: number;
@@ -67,6 +67,11 @@ let reportOffset = () => {};
 const draggingId = ref<string | null>(null);
 const targetId = ref<string | null>(null);
 
+// Each card's last measured height, by id. The virtualizer drops its own heights when the column
+// count changes, and the cards don't resize then, so nothing measures them again: without this
+// they would fall back to ESTIMATE and overlap
+const heights = new Map<string, number>();
+
 type Options = PartialKeys<
   VirtualizerOptions<HTMLElement, HTMLElement>,
   "observeElementRect" | "scrollToFn"
@@ -76,7 +81,18 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     count: props.items.length,
     getScrollElement: () => scroller.value,
     getItemKey: (i: number) => props.items[i]!.id,
-    estimateSize: () => ESTIMATE,
+    estimateSize: (i: number) => heights.get(props.items[i]!.id) ?? ESTIMATE,
+    // Heights come from the ResizeObserver, all at once after layout. Reading each new card's
+    // height as it is added would make the browser restyle the page once per card
+    measureElement: (el, entry, instance) => {
+      const key = String(instance.options.getItemKey(instance.indexFromElement(el)));
+      const box = entry?.borderBoxSize?.[0];
+      const size = box
+        ? Math.round(box.blockSize)
+        : (instance.itemSizeCache.get(key) ?? heights.get(key) ?? ESTIMATE);
+      heights.set(key, size);
+      return size;
+    },
     overscan: OVERSCAN,
     lanes: props.columns,
     laneAssignmentMode: "measured",
@@ -97,14 +113,12 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
 );
 const rows = computed(() => virtualizer.value.getVirtualItems());
 
-// A filtered or reordered list: index → column guesses are stale, but heights (by id) are not
+// A filtered or reordered list: index → column guesses are stale, but heights (by id, kept in
+// `heights`) are not
 watch(
   () => props.items.map((c) => c.id).join(),
   async () => {
-    const v = virtualizer.value;
-    const sizes = new Map(v.itemSizeCache);
-    v.measure();
-    sizes.forEach((size, id) => v.itemSizeCache.set(id, size));
+    virtualizer.value.measure();
     await nextTick();
     reportOffset(); // things above may have moved too
   },
@@ -151,8 +165,16 @@ useEventListener(
   { passive: true },
 );
 
-// The dragged card takes the target's place: after it when moving down the list, before it
-// when moving up. That index is the target's own (an array move)
+/**
+ * Ends a drag. The dragged card takes the target's place: after it when moving
+ * down the list, before it when moving up. Either way that is the target's own
+ * index in the full list (an array move).
+ *
+ * Example: in A B C D E, dragging B onto D gives A C D B E.
+ *
+ * Emits `end` for every drag, and `reorder` with the new list and index when the
+ * card moved.
+ */
 function onEnd() {
   const [dragged, target] = [draggingId.value, targetId.value];
   draggingId.value = null;

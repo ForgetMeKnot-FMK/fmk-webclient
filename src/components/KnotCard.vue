@@ -6,7 +6,7 @@ import { useLongPress } from "@/composables/useLongPress";
 import { cardColorClass } from "@/lib/FMK/colors";
 import type { KnotAttributesData, KnotMeta } from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { useTimeoutFn } from "@vueuse/core";
 import { computed, useTemplateRef } from "vue";
 

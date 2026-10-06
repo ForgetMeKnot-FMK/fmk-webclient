@@ -2,7 +2,7 @@
 import { useTaxonomy } from "@/composables/useTaxonomy";
 import { emptySearch, type KnotSearch } from "@/lib/knotSearch";
 import { useSearchStore } from "@/stores/search";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { onKeyStroke } from "@vueuse/core";
 import { computed, toRef, useTemplateRef } from "vue";
 
@@ -36,7 +36,7 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
 
 <template>
   <div class="flex items-center gap-1 min-w-0" data-knot-search>
-    <label class="input input-sm min-w-0 flex-1">
+    <label class="input min-w-0 flex-1">
       <Icon icon="lucide:search" class="opacity-50" />
       <input
         ref="input"
@@ -53,7 +53,7 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
       <div
         tabindex="0"
         role="button"
-        class="btn btn-ghost btn-sm btn-square"
+        class="btn btn-ghost btn-square"
         :class="{ 'btn-active': narrowed }"
         title="Search in a category or label"
       >

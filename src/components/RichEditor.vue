@@ -3,24 +3,31 @@ import { useTypewriter } from "@/composables/useTypewriter";
 import { useSettingsStore } from "@/stores/settings";
 import { cardColorClass } from "@/lib/FMK/colors";
 import type { KnotMeta } from "@/lib/FMK/crypto";
-import { Icon } from "@iconify/vue";
-import { getVizelMarkdown, type Editor } from "@vizel/core";
-import { VizelBubbleMenu, VizelEditor } from "@vizel/vue";
+import { Icon } from "@iconify/vue/offline";
+import type { Editor } from "@tiptap/vue-3";
+import { EditorContent } from "@tiptap/vue-3";
 import KnotActions from "./KnotActions.vue";
 import PlainEditor from "./PlainEditor.vue";
 import RichEditorToolbar from "./RichEditorToolbar.vue";
+import TableMenu from "./TableMenu.vue";
 
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { reactive, ref, watch, watchEffect } from "vue";
 
 // title: the knot's title (its first line), empty until there is one
-const props = defineProps<{ editor: Editor | null; status?: string; title?: string }>();
+// markdown: the knot's Markdown as written (see useKnotMarkdown), shown in Plain mode
+const props = defineProps<{
+  editor: Editor | null | undefined;
+  markdown: string | null;
+  status?: string;
+  title?: string;
+}>();
 const title = reactive(useTypewriter(() => props.title ?? ""));
 // Pin + color; the actions are hidden when no meta is bound
 const meta = defineModel<KnotMeta>("meta");
-// Close button; the parent decides where to go
-const emit = defineEmits<{ close: [] }>();
+// Close button (the parent decides where to go); text typed in Plain mode
+const emit = defineEmits<{ close: []; plainInput: [markdown: string] }>();
 // Disable spellcheck inside code blocks
 const noSpellcheck = new Plugin({
   props: {
@@ -34,7 +41,12 @@ const noSpellcheck = new Plugin({
     },
   },
 });
-watchEffect(() => props.editor?.registerPlugin(noSpellcheck));
+// Once per editor (a watchEffect would re-run on every change: the editor's state is reactive)
+watch(
+  () => props.editor,
+  (e) => e?.registerPlugin(noSpellcheck),
+  { immediate: true },
+);
 
 const preview = defineModel<boolean>("preview", { default: false });
 const mode = ref<"rich" | "plain">("rich");
@@ -42,35 +54,32 @@ const mode = ref<"rich" | "plain">("rich");
 const toolbarOpen = ref(window.matchMedia("(min-width: 640px)").matches);
 const markdownText = ref("");
 
-// Markdown is the bridge between the two editors
+// Markdown is the bridge between the two editors. Plain shows it as written, not as the
+// rich editor would write it
 const settings = useSettingsStore();
 function setMode(next: "rich" | "plain") {
-  if (next === "plain" && props.editor) markdownText.value = getVizelMarkdown(props.editor);
+  if (next === "plain") markdownText.value = props.markdown ?? "";
   mode.value = next;
   settings.preferredEditor = next; // the last one used is the preferred one
 }
 
-// Open in the preferred editor. Plain needs Vizel's Markdown, available from its "create" event
+// Open in the preferred editor, once the knot's Markdown is ready (after the editor's "create")
 watch(
-  () => props.editor,
-  (e, _, onCleanup) => {
-    if (!e || settings.preferredEditor !== "plain") return;
-    const open = () => setMode("plain");
-    if (e.isInitialized) return open();
-    e.on("create", open);
-    onCleanup(() => e.off("create", open));
-  },
+  () => props.markdown !== null,
+  (ready) => ready && settings.preferredEditor === "plain" && setMode("plain"),
   { immediate: true },
 );
 
-// Keep Vizel (and the Visualizer) in sync while typing in plain mode
+// Keep the rich editor (and the Visualizer) in sync while typing in plain mode
 function onPlainInput(md: string) {
   markdownText.value = md;
-  props.editor?.commands.setContent(md);
+  emit("plainInput", md);
 }
 
 watchEffect(() => {
-  window.editor = props.editor as Editor;
+  // For debugging and the e2e tests only: in production, page scripts can't read the open
+  // (decrypted) knot through `window`
+  if (import.meta.env.DEV && props.editor) window.editor = props.editor;
 });
 </script>
 
@@ -148,18 +157,19 @@ watchEffect(() => {
             :inert="!toolbarOpen"
             :aria-hidden="!toolbarOpen"
           >
-            <div class="min-h-0 overflow-hidden">
+            <!-- Clipped only while closed (for the collapse), so the table menu can open over the text -->
+            <div class="min-h-0" :class="{ 'overflow-hidden': !toolbarOpen }">
               <RichEditorToolbar :editor="editor" />
               <div class="divider my-4"></div>
             </div>
           </div>
-          <!-- The scroll area reaches the card's edges (scrollbar at the edge, room for Vizel's
-               drag handle), with the card's padding moved inside; never scrolls sideways -->
+          <!-- The scroll area reaches the card's edges (scrollbar at the edge), with the card's
+               padding moved inside; never scrolls sideways -->
           <div
             class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden -mx-4 -mb-4 px-4 pb-4 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6"
           >
-            <VizelEditor :editor="editor" />
-            <VizelBubbleMenu v-if="mode === 'rich'" :editor="editor" />
+            <EditorContent :editor="editor" class="h-full" />
+            <TableMenu :editor="editor" />
           </div>
         </div>
         <PlainEditor

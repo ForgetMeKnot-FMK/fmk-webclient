@@ -1,26 +1,33 @@
 <script setup lang="ts">
-import type { ChainedCommands, Editor } from "@vizel/core";
-import { useVizelState } from "@vizel/vue";
+import type { ChainedCommands } from "@tiptap/core";
+import type { Editor } from "@tiptap/vue-3";
+import { Icon } from "@iconify/vue/offline";
+import TableInsertMenu from "./TableInsertMenu.vue";
 
+// An icon replaces the label where text would be long or repeat. `labelClass` shows the
+// format itself (bold, italic, strike)
 type Button = {
   label: string;
+  labelClass?: string;
+  icon?: string;
   title: string;
   active: () => boolean;
   cmd: (c: ChainedCommands) => ChainedCommands;
 };
 
-const props = defineProps<{ editor: Editor | null }>();
-const tick = useVizelState(() => props.editor);
+const props = defineProps<{ editor: Editor | null | undefined }>();
 
-const isActive = (name: string, attrs?: Record<string, unknown>) => (tick.value, props.editor?.isActive(name, attrs) ?? false);
+// Updates with every change: the Vue editor's state is reactive
+const isActive = (name: string, attrs?: Record<string, unknown>) => props.editor?.isActive(name, attrs) ?? false;
 const run = (cmd: Button["cmd"]) => props.editor && cmd(props.editor.chain().focus()).run();
 
 const groups: Button[][] = [
   [
-    { label: "B", title: "Bold", active: () => isActive("bold"), cmd: (c) => c.toggleBold() },
-    { label: "I", title: "Italic", active: () => isActive("italic"), cmd: (c) => c.toggleItalic() },
-    { label: "S", title: "Strike", active: () => isActive("strike"), cmd: (c) => c.toggleStrike() },
+    { label: "B", labelClass: "font-black", title: "Bold", active: () => isActive("bold"), cmd: (c) => c.toggleBold() },
+    { label: "I", labelClass: "italic font-normal", title: "Italic", active: () => isActive("italic"), cmd: (c) => c.toggleItalic() },
+    { label: "S", labelClass: "line-through font-normal", title: "Strike", active: () => isActive("strike"), cmd: (c) => c.toggleStrike() },
     { label: "</>", title: "Code", active: () => isActive("code"), cmd: (c) => c.toggleCode() },
+    { label: "==", title: "Highlight", active: () => isActive("highlight"), cmd: (c) => c.toggleHighlight() },
   ],
   [
     { label: "H1", title: "Heading 1", active: () => isActive("heading", { level: 1 }), cmd: (c) => c.toggleHeading({ level: 1 }) },
@@ -28,29 +35,39 @@ const groups: Button[][] = [
     { label: "H3", title: "Heading 3", active: () => isActive("heading", { level: 3 }), cmd: (c) => c.toggleHeading({ level: 3 }) },
   ],
   [
-    { label: "• List", title: "Bullet list", active: () => isActive("bulletList"), cmd: (c) => c.toggleBulletList() },
-    { label: "1. List", title: "Ordered list", active: () => isActive("orderedList"), cmd: (c) => c.toggleOrderedList() },
-    { label: "Quote", title: "Blockquote", active: () => isActive("blockquote"), cmd: (c) => c.toggleBlockquote() },
+    { label: "", icon: "lucide:list", title: "Bullet list", active: () => isActive("bulletList"), cmd: (c) => c.toggleBulletList() },
+    { label: "", icon: "lucide:list-ordered", title: "Ordered list", active: () => isActive("orderedList"), cmd: (c) => c.toggleOrderedList() },
+    { label: "", icon: "lucide:list-todo", title: "Task list", active: () => isActive("taskList"), cmd: (c) => c.toggleTaskList() },
+    { label: "", icon: "lucide:text-quote", title: "Blockquote", active: () => isActive("blockquote"), cmd: (c) => c.toggleBlockquote() },
   ],
   [
-    { label: "Undo", title: "Undo", active: () => false, cmd: (c) => c.undo() },
-    { label: "Redo", title: "Redo", active: () => false, cmd: (c) => c.redo() },
+    { label: "{ }", title: "Code block", active: () => isActive("codeBlock"), cmd: (c) => c.toggleCodeBlock() },
+    { label: "▸ Fold", title: "Collapsible section", active: () => isActive("details"), cmd: (c) => (isActive("details") ? c.unsetDetails() : c.setDetails()) },
+  ],
+  [
+    { label: "", icon: "lucide:undo-2", title: "Undo", active: () => false, cmd: (c) => c.undo() },
+    { label: "", icon: "lucide:redo-2", title: "Redo", active: () => false, cmd: (c) => c.redo() },
   ],
 ];
 </script>
 
 <template>
   <div class="flex flex-wrap gap-2">
-    <div v-for="(group, i) in groups" :key="i" class="join">
+    <template v-for="(group, i) in groups" :key="i">
+    <div class="join">
       <button
         v-for="b in group"
         :key="b.title"
         :title="b.title"
-        class="btn btn-sm join-item"
+        class="btn btn-sm join-item text-soft"
         :class="{ 'btn-active': b.active() }"
         :disabled="!editor"
+        @mousedown.prevent
         @click="run(b.cmd)"
-      >{{ b.label }}</button>
+      ><Icon v-if="b.icon" :icon="b.icon" /><span v-else :class="b.labelClass">{{ b.label }}</span></button>
     </div>
+    <!-- Tables: a menu of sizes, after the block buttons -->
+    <TableInsertMenu v-if="group.some((b) => b.title === 'Code block')" :editor="editor" />
+    </template>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { onKeyStroke } from "@vueuse/core";
 import { ref } from "vue";
 import { useRouter } from "vue-router";

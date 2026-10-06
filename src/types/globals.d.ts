@@ -1,4 +1,4 @@
-import type { Editor } from "@vizel/core";
+import type { Editor } from "@tiptap/core";
 
 interface FMKSession {
   session_id: Uint8Array;
@@ -6,8 +6,18 @@ interface FMKSession {
 }
 
 interface FMKAuth {
-  login: (username: string, password: string) => Promise<FMKSession | LoginError>;
-  register: (name: string, username: string, password: string) => Promise<void>;
+  login: (
+    username: string,
+    password: string,
+    onStep?: (step: import("@/lib/FMK/api").AuthStep) => void,
+    remember?: boolean,
+  ) => Promise<FMKSession>; // rejects with a LoginError
+  register: (
+    name: string,
+    username: string,
+    password: string,
+    onStep?: (step: import("@/lib/FMK/api").AuthStep) => void,
+  ) => Promise<boolean>;
 }
 
 interface FMKNewUserEncryptionDataRaw {
@@ -48,7 +58,7 @@ interface Knot {
 }
 
 interface LoginError {
-  message: string;
+  message: "user not found" | "wrong credentials" | "no connection";
 }
 
 // Options for one API request
@@ -84,7 +94,7 @@ interface FMKCrypto {
     kdf_iterations: number,
     kdf_mem_kib: number,
     kdf_algo: number,
-  ) => Uint8Array;
+  ) => Promise<Uint8Array>;
 
   generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
 
@@ -133,8 +143,17 @@ interface FMKCore {
   api: FMKAPI;
   auth: {
     // Rejects with a LoginError
-    login: (username: string, password: string) => Promise<FMKSession>;
-    register: (name: string, username: string, password: string) => Promise<void>;
+    login: (
+      username: string,
+      password: string,
+      onStep?: (step: import("@/lib/FMK/api").AuthStep) => void,
+    ) => Promise<FMKSession>;
+    register: (
+      name: string,
+      username: string,
+      password: string,
+      onStep?: (step: import("@/lib/FMK/api").AuthStep) => void,
+    ) => Promise<boolean>;
   };
   crypto: {
     generateMasterSecret: (
@@ -143,9 +162,9 @@ interface FMKCore {
       kdf_iterations: number,
       kdf_mem_kib: number,
       kdf_algo: number,
-    ) => Uint8Array;
+    ) => Promise<Uint8Array>;
     generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
-    generateUserEncryptionData: (password: string) => FMKNewUserEncryptionDataEncoded;
+    generateUserEncryptionData: (password: string) => Promise<FMKNewUserEncryptionDataEncoded>;
     encryptString: (payload: string) => { data: Uint8Array; iv: Uint8Array };
     decryptString: (data: Uint8Array, iv: Uint8Array) => string;
     seal: (plain: string | Uint8Array, key: Uint8Array, ad: string) => { data: string; iv: string };
@@ -170,11 +189,10 @@ interface FMKCore {
 }
 
 declare global {
+  // Development only (see RichEditor.vue and lib/FMK/index.ts)
   interface Window {
-    editor: Editor;
-    FMK: FMKCore;
-    // FMK: typeof import("@/lib/FMK").FMK;
-    initFMK: () => void;
+    editor?: Editor;
+    FMK?: FMKCore;
   }
 }
 

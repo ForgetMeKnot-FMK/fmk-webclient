@@ -7,8 +7,18 @@ type SearchableKnot = KnotAttributesData & { id: string };
 
 export const emptySearch = (): KnotSearch => ({ text: "", category: null, label: null });
 
-// Word index over the knots' title, preview and tags (MiniSearch): every word must match
-// the start of some indexed word, ignoring case. Build it again when the knots change
+/**
+ * Builds the word index the search uses (MiniSearch) over each knot's title,
+ * preview and tags. A searched word must match the start of an indexed word,
+ * ignoring case, and every word must match.
+ *
+ * Build it again when the knots change.
+ *
+ * Example: "gro eg" finds a knot titled "Groceries" with "- Eggs" in its preview.
+ *
+ * @param {SearchableKnot[]} knots The index's cards
+ * @returns {MiniSearch<SearchableKnot>} The index
+ */
 export function buildSearchIndex(knots: SearchableKnot[]) {
   const index = new MiniSearch<SearchableKnot>({
     fields: ["title", "preview", "tags"],
@@ -20,19 +30,24 @@ export function buildSearchIndex(knots: SearchableKnot[]) {
   return index;
 }
 
-/*
-Builds the test for one search. A knot must match every part.
-
-1. Split the text at spaces. A word starting with "#" is a tag: some tag of the
-   knot must start with it (ignoring case).
-2. The other words go to the index: each must start some word of the title,
-   the preview or a tag.
-3. With a category, the knot must be in it or in a category under it
-   (`categoryIds`: the category and its subcategories).
-4. With a label, the knot must have it.
-
-Example: "#rec dal" matches a knot tagged "Recipe" whose title is "Dal".
-*/
+/**
+ * Builds the test for one search. A knot must match every part.
+ *
+ * 1. Split the text at spaces. A word starting with "#" is a tag: some tag of the
+ *    knot must start with it (ignoring case).
+ * 2. The other words go to the index: each must start some word of the title,
+ *    the preview or a tag.
+ * 3. With a category, the knot must be in it or in a category under it
+ *    (`categoryIds`: the category and its subcategories).
+ * 4. With a label, the knot must have it.
+ *
+ * Example: "#rec dal" matches a knot tagged "Recipe" whose title is "Dal".
+ *
+ * @param {KnotSearch} search The search: text, category and label
+ * @param {string[]} categoryIds The category and its subcategories (empty without a category)
+ * @param {ReturnType<typeof buildSearchIndex>} index The word index of the knots
+ * @returns {(k: SearchableKnot) => boolean} The test for one knot
+ */
 export function searchMatcher(
   search: KnotSearch,
   categoryIds: string[],

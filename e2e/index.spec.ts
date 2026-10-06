@@ -18,7 +18,8 @@ test("14. index loads only attributes (one /sync); opening fetches one knot", as
   api.reset();
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(2);
-  expect(api.summary()).toEqual(["GET /sync"]);
+  // (GET /user is the avatar's profile, not knot data)
+  expect(api.summary().filter((c) => c !== "GET /user")).toEqual(["GET /sync"]);
 
   api.reset();
   await card(page, "Alpha").locator(".card-title").click();
@@ -196,7 +197,7 @@ test("19. multi-select and bulk actions", async ({ page, api }) => {
 
   await card(page, "Gamma").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   await bar.locator("button[title=Delete]").click();
-  await page.locator("dialog .btn-error").click();
+  await page.locator("dialog[open] .btn-error").click();
   await expect(card(page, "Gamma")).toHaveCount(0);
   expect(api.find("DELETE", "/knot/k3")).toHaveLength(1);
 
@@ -296,4 +297,48 @@ test("57. 200 knots on a phone: cards never pile up (virtualized masonry)", asyn
   }
   await expect(card(page, "Note 199")).toBeVisible();
   await page.screenshot({ path: "test-results/virtual-phone-bottom.png" });
+});
+
+test("58. at most 20 opened knots stay decrypted in memory; the oldest is fetched again", async ({ page, api }) => {
+  await page.goto("/home");
+  const key = await clientMasterKey(page);
+  // Real knots (encrypted like the app does), straight into the mock
+  const sodium = (await import("libsodium-wrappers-sumo")).default;
+  await sodium.ready;
+  const b64 = (b: Uint8Array) => sodium.to_base64(b, sodium.base64_variants.ORIGINAL);
+  const seal = (plain: string | Uint8Array, k: Uint8Array, ad: string) => {
+    const iv = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
+    return [b64(sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, ad, null, iv, k)), b64(iv)];
+  };
+  for (let i = 0; i < 21; i++) {
+    const id = `p${i}`;
+    const knotKey = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
+    const [content, content_iv] = seal(`Note ${i}\nbody`, knotKey, "content");
+    const [title, title_iv] = seal(`Note ${i}`, knotKey, "title");
+    const [wrapped, wrapped_iv] = seal(knotKey, key, "knot_key");
+    api.knots.set(id, {
+      id, owner_id: "u1", key_version: 1, revision: ++api.revision,
+      encrypted_content: content, encrypted_content_iv: content_iv,
+      encrypted_title: title, encrypted_title_iv: title_iv,
+      wrapped_knot_key: wrapped, wrapped_knot_key_iv: wrapped_iv,
+    });
+  }
+  await page.goto("/knots");
+  await expect(page.getByText("No knots yet.")).toBeVisible(); // the first sync is done (it drops cached knots)
+  // Open (prefetch) all 21 through the app's store
+  const prefetch = (ids: string[]) =>
+    page.evaluate(async (list) => {
+      const mod = (await import(/* @vite-ignore */ "/src/stores/knots.ts" as string)) as {
+        useKnotsStore: () => { prefetch: (id: string) => Promise<unknown> };
+      };
+      for (const id of list) await mod.useKnotsStore().prefetch(id);
+    }, ids);
+  await prefetch(Array.from({ length: 21 }, (_, i) => `p${i}`));
+  expect(api.find("GET", /^\/knot\/p\d+$/)).toHaveLength(21);
+
+  api.reset();
+  await prefetch(["p20", "p1"]); // still cached: no request
+  expect(api.find("GET", /^\/knot\/p\d+$/)).toHaveLength(0);
+  await prefetch(["p0"]); // the oldest was dropped: fetched again
+  expect(api.summary()).toContain("GET /knot/p0");
 });

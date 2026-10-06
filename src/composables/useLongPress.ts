@@ -26,6 +26,22 @@ export const dragOptions = {
   fallbackTolerance: tolerance("touch"),
 };
 
+/**
+ * Calls `onLongPress` when the element is held, with a mouse, a finger or a pen.
+ *
+ * 1. A press starts a 350ms timer (main mouse button, or any touch or pen).
+ * 2. Moving more than a few pixels cancels it, as does releasing early or a
+ *    native drag starting.
+ * 3. When it fires, touch and pen also buzz (Vibration API).
+ * 4. On touch, the browser's own long-press menu (for links) is blocked.
+ *
+ * Check `justLongPressed()` in a click handler: the click that ends a long press
+ * should not also open the card.
+ *
+ * @param {Readonly<Ref<HTMLElement | null>>} target The element to hold
+ * @param {() => void} onLongPress Called when the hold is long enough
+ * @returns {{ justLongPressed: () => boolean }} Whether a long press ended in the last 500ms
+ */
 export function useLongPress(target: Readonly<Ref<HTMLElement | null>>, onLongPress: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let press: { id: number; type: string; x: number; y: number } | null = null;

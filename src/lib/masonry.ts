@@ -9,8 +9,20 @@ const DESKTOP_GAP = 16;
 const PHONE_GAP = 8;
 const ONE_COLUMN_BELOW = 280; // phones: a single column only on extremely narrow screens
 
-// Phones get 2 fluid columns (`cardWidth` null); from `sm` up, as many fixed-width columns as
-// fit, the whole board centered (`boardStyle`). `gridStyle`: the same columns as a plain CSS grid
+/**
+ * The masonry columns for the width of `area`.
+ *
+ * - Phones: 2 columns that share the width (1 on very narrow screens), with
+ *   `cardWidth` null.
+ * - From `sm` up: as many 240px columns as fit, and the board centered
+ *   (`boardStyle`).
+ *
+ * `gridStyle` is the same columns as a plain CSS grid (for placeholders).
+ *
+ * @param {Ref<HTMLElement | null>} area The element whose width is shared out
+ * @returns {ComputedRef<{ columns: number, gap: number, cardWidth: number | null,
+ *   boardStyle: object, gridStyle: object }>} The layout
+ */
 export function useMasonryColumns(area: Ref<HTMLElement | null>) {
   const { width } = useElementSize(area);
   const desktop = useMediaQuery("(min-width: 640px)");

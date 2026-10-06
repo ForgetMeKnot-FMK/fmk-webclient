@@ -25,8 +25,8 @@ for (const width of [320, 360, 412])
 
     await page.goto("/knots");
     await fits(page, "index");
-    await page.locator("[title=Menu]").click();
-    await fits(page, "nav menu", openMenu(page));
+    await page.getByTitle("Account").click(); // logged in, the app bar's links are in this menu
+    await fits(page, "account menu", openMenu(page));
     await closeMenus(page);
     await page.locator("[title=Theme]").click();
     await fits(page, "theme menu", openMenu(page));
@@ -53,11 +53,15 @@ for (const width of [320, 360, 412])
     await fits(page, "editor colors", openMenu(page));
     await closeMenus(page);
 
-    await editor(page).locator("p").first().click();
-    await page.keyboard.press("Home");
-    await page.keyboard.press("Shift+End"); // the bubble menu shows
-    await expect(page.locator(".vizel-bubble-menu")).toBeVisible();
-    await fits(page, "bubble menu", page.locator(".vizel-bubble-menu"));
+    // The table menu stays on screen
+    await page.locator("[title='Show toolbar']").click();
+    await editor(page).locator("p").last().click();
+    await page.getByTitle("Insert table").click();
+    await fits(page, "table sizes", page.locator("details.dropdown .dropdown-content"));
+    await page.getByRole("button", { name: "Insert 3 × 3 table" }).click();
+    const tableMenu = page.locator("div", { has: page.getByTitle("Add row below") }).last();
+    await expect(tableMenu).toBeVisible();
+    await fits(page, "table menu", tableMenu);
 
     await page.getByRole("button", { name: "Preview" }).click();
     await fits(page, "preview");

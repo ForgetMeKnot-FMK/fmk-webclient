@@ -7,9 +7,16 @@ const MAX_MS = 700; // per phase: long changes speed up instead of dragging on
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const between = (min: number, max: number) => min + Math.random() * (max - min);
 
-// Random gaps between keystrokes, like a person typing: uneven, and a little longer after
-// a space or punctuation (between words). Backspacing is steadier (`steady`): it's mostly key repeat.
-// Scaled down to fit MAX_MS when the change is long.
+/**
+ * Random gaps between keystrokes, like a person typing: uneven, and longer after
+ * a space or punctuation. Backspacing (`steady`) is more even, like a held key.
+ * When the total is over MAX_MS, all gaps shrink to fit.
+ *
+ * @param {string[]} chars The characters to type or delete
+ * @param {number} base The average gap, in ms
+ * @param {boolean} [steady=false] Even gaps (backspacing)
+ * @returns {number[]} One gap per character, in ms
+ */
 function keystrokeDelays(chars: string[], base: number, steady = false) {
   const delays = chars.map((_, i) => {
     const jitter = steady ? between(0.7, 1.3) : between(0.4, 1.8);
@@ -21,9 +28,24 @@ function keystrokeDelays(chars: string[], base: number, steady = false) {
   return delays.map((d) => d * scale);
 }
 
-// Shows `source` as if typed: when it changes, only the part that differs is backspaced
-// and retyped (the common start and end stay put), with the caret where the edit happens.
-// Render as `before` + caret (while `typing`) + `after`.
+/**
+ * Shows a text as if it were typed: when `source` changes, only the part that
+ * differs is backspaced and typed again.
+ *
+ * 1. Find the start and the end that the old and new text share. They stay.
+ * 2. Backspace the old middle, one character at a time.
+ * 3. Type the new middle, one character at a time.
+ * 4. A newer change stops the running one. With reduced motion, the new text
+ *    shows at once.
+ *
+ * Render it as `before`, then a caret while `typing`, then `after`.
+ *
+ * Example: "Groceries" to "Grocery list" deletes "ies", then types "y list".
+ *
+ * @param {() => string} source The text to show
+ * @returns {{ before: Ref<string>, after: Ref<string>, typing: Ref<boolean> }} The text on
+ *   each side of the caret, and whether it is typing
+ */
 export function useTypewriter(source: () => string) {
   const before = ref(source());
   const after = ref("");

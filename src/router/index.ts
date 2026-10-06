@@ -16,6 +16,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: "/settings",
+      name: "settings",
+      component: () => import("@/pages/SettingsView.vue"),
+      meta: { requiresAuth: true },
+    },
+    {
       path: "/editor/:id?",
       name: "editor",
       component: () => import("@/pages/EditorView.vue"),

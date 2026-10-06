@@ -55,19 +55,39 @@ test("8. autosave triggers and redundancy check", async ({ page, api }) => {
   }
 });
 
-test("9. typing defers the autosave until ~11s after the last key", async ({ page, api }) => {
+test("9. typing defers the autosave; 2s after the last key it saves at once", async ({ page, api }) => {
   test.setTimeout(90_000);
   await newKnot(page, api, "Debounce\nbody");
   await typeInEditor(page, " ");
+  await page.waitForTimeout(6_000); // past the first save after typing
   api.reset();
-  for (let i = 0; i < 30; i++) {
+  let stoppedAt = 0;
+  for (let i = 0; i < 24; i++) {
     await page.keyboard.type("x");
-    await page.waitForTimeout(500); // ~15s of typing
+    stoppedAt = Date.now(); // the last key
+    await page.waitForTimeout(500); // ~12s of typing: never saved meanwhile
   }
   expect(saves(api)).toBe(0);
-  const stoppedAt = Date.now();
-  await expect.poll(() => saves(api), { timeout: 15_000 }).toBeGreaterThan(0);
-  expect(Date.now() - stoppedAt).toBeGreaterThan(9_000);
+  await expect.poll(() => saves(api), { timeout: 6_000, intervals: [100] }).toBeGreaterThan(0);
+  const after = Date.now() - stoppedAt;
+  expect(after).toBeGreaterThan(1_800);
+  expect(after).toBeLessThan(3_500);
+});
+
+test("69. saves after typing are throttled: one too soon after the last waits for the clock", async ({ page, api }) => {
+  test.setTimeout(90_000);
+  await newKnot(page, api, "Throttle\nbody");
+  await page.waitForTimeout(6_000);
+  await typeInEditor(page, " a");
+  api.reset();
+  await expect.poll(() => saves(api), { timeout: 4_000, intervals: [100] }).toBeGreaterThan(0); // ~2s
+  const firstAt = Date.now();
+  api.reset();
+  await typeInEditor(page, " b"); // stops again right away: 2s later is still within 5s
+  await page.waitForTimeout(3_500);
+  expect(saves(api)).toBe(0); // skipped
+  await expect.poll(() => saves(api), { timeout: 15_000 }).toBeGreaterThan(0); // the 10s clock
+  expect(Date.now() - firstAt).toBeGreaterThan(9_000);
 });
 
 test("10. POST first, then PUT; a fresh editor POSTs again", async ({ page, api }) => {
@@ -159,4 +179,44 @@ test("29. the editor's title changes only after the attributes are saved", async
 
   await page.goto("/editor/k1"); // an opened knot shows its title right away
   await expect(title).toHaveText("New First title");
+});
+
+// Plain-HTTP pages (the dev server by hostname or LAN IP) have no crypto.randomUUID, and some
+// private windows block IndexedDB: a new knot must still save
+for (const [name, script] of [
+  ["without crypto.randomUUID (a plain-HTTP page)", "delete Crypto.prototype.randomUUID;"],
+  ["with IndexedDB blocked", "Object.defineProperty(window, 'indexedDB', { get() { throw new Error('blocked'); } });"],
+] as const)
+  test(`68. a new knot saves ${name}`, async ({ page, api }) => {
+    await page.addInitScript(script);
+    await page.goto("/editor");
+    await editor(page).click();
+    await page.keyboard.type("Fresh knot\nbody");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect.poll(() => api.find("POST", /\/attr$/).length).toBe(1);
+    expect(api.find("POST", "/knot")).toHaveLength(1);
+    await expect(page.getByText("Couldn't save")).toHaveCount(0);
+  });
+
+test("74. closing the tab after a failed save asks first; after a good save it doesn't", async ({ page, api }) => {
+  const asked: string[] = [];
+  page.on("dialog", (d) => (asked.push(d.type()), void d.dismiss())); // dismiss: stay on the page
+
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.keyboard.type("Will not save");
+  api.writesFail = true;
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("Couldn't save")).toBeVisible();
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  expect(page.isClosed()).toBe(false); // stayed
+
+  api.writesFail = false;
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.attrs.size).toBe(1); // saved, attributes included
+  await expect(page.getByText(/Couldn't save|Saving/)).toHaveCount(0);
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => page.isClosed()).toBe(true);
+  expect(asked).toEqual(["beforeunload"]); // not asked again
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { KNOT_COLORS } from "@/lib/FMK/colors";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 
 // Color swatches, as a dropdown's content: a compact grid on phones, a row from `sm` up
 // (w-max: the dropdown is only as wide as its trigger, which would collapse the grid).

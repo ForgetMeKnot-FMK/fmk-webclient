@@ -13,6 +13,7 @@ import {
   generateAuthHash,
   generateMasterSecret,
   generateUserEncryptionData,
+  wipe,
 } from "./crypto";
 
 /**
@@ -40,6 +41,13 @@ class ApiError extends Error implements FMKApiError {
     this.body = body;
   }
 }
+
+// Called when the server rejects the session (401), with the Bearer header that was sent.
+// Set by App.vue, which owns the router
+let unauthorizedHandler: ((rejected: string | undefined) => void) | null = null;
+const onUnauthorized = (handler: (rejected: string | undefined) => void) => {
+  unauthorizedHandler = handler;
+};
 
 const parseJson = (text: string): unknown => {
   try {
@@ -78,13 +86,14 @@ const request = async <T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
+  if (res.status === 401 && auth) unauthorizedHandler?.(headers.Authorization);
   if (!res.ok) throw new ApiError(res.status, method, path, parseJson(text));
 
   return (text ? JSON.parse(text) : undefined) as T;
 };
 
 /**
- * The server API (also exposed as `window.FMK.api`); see `FMKAPI` for the contract
+ * The server API (also `window.FMK.api` in development); see `FMKAPI` for the contract
  */
 const api: FMKAPI = {
   baseUrl: BASE_URL,
@@ -97,6 +106,11 @@ const api: FMKAPI = {
 /**
  * Auth
  */
+
+// What login or registration is doing, for showing progress (`onStep`):
+// prelogin: fetching the KDF settings; derive: Argon2 (the slow part); verify: /login;
+// unlock: opening the keys and the session; send: /register
+export type AuthStep = "prelogin" | "derive" | "verify" | "unlock" | "send";
 
 // `/prelogin` response: the KDF parameters the user registered with
 type PreloginResponse = {
@@ -124,22 +138,29 @@ type LoginResponse = {
  * @param {string} name Display name, from user input
  * @param {string} username Username, from user input
  * @param {string} password Plaintext password, recieved from user input
+ * @param {(step: AuthStep) => void} [onStep] Called as each step starts, for showing progress
  *
- * @returns {Promise<void>} Resolves when done; a failure is logged, not thrown
+ * @returns {Promise<boolean>} Whether the account was created; a failure is logged, not thrown
  */
-const register = async (name: string, username: string, password: string): Promise<void> => {
-  const userData = { name, username, ...generateUserEncryptionData(password) };
+const register = async (
+  name: string,
+  username: string,
+  password: string,
+  onStep?: (step: AuthStep) => void,
+): Promise<boolean> => {
+  onStep?.("derive");
+  const userData = { name, username, ...(await generateUserEncryptionData(password)) };
+  onStep?.("send");
 
   try {
     await api.post("/register", userData, { auth: false });
   } catch (e) {
     console.error("[reg]", "registration failed", e);
-    return;
+    return false;
   }
 
-  // TODO: Question - Should we do sth with the registration response?
-
   console.log("[reg]", "registration successful");
+  return true;
 };
 
 /**
@@ -163,16 +184,38 @@ const openLoginResponse = (masterSecret: Uint8Array, res: LoginResponse): FMKSes
   const unwrap = (data: string, iv: string) =>
     sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, b64dec(data), null, b64dec(iv), stretchedKEK);
 
-  const priv_key_x25519 = unwrap(res.encrypted_priv_key, res.encrypted_priv_key_iv);
-  const master_key = unwrap(res.encrypted_master_key, res.encrypted_master_key_iv);
+  // Only the master key and the session id are kept: the rest is wiped, also on a failure
+  let priv_key_x25519: Uint8Array | null = null;
+  try {
+    priv_key_x25519 = unwrap(res.encrypted_priv_key, res.encrypted_priv_key_iv);
+    const master_key = unwrap(res.encrypted_master_key, res.encrypted_master_key_iv);
+    const session_id = sodium.crypto_box_seal_open(
+      b64dec(res.sealed_session_id),
+      b64dec(res.pub_key_x25519),
+      priv_key_x25519,
+    );
+    return { session_id, master_key };
+  } finally {
+    wipe(stretchedKEK, priv_key_x25519);
+  }
+};
 
-  const session_id = sodium.crypto_box_seal_open(
-    b64dec(res.sealed_session_id),
-    b64dec(res.pub_key_x25519),
-    priv_key_x25519,
-  );
-
-  return { session_id, master_key };
+/**
+ * Turns a failed `/prelogin` or `/login` request into a `LoginError`. A `4xx`
+ * answer means the username or password is wrong. Anything else (offline, a
+ * server error) is `no connection`, so the user knows to try again.
+ *
+ * Example: `/login` answers `401` and `refused` is "wrong credentials": that is
+ * the error.
+ *
+ * @param {unknown} e What the request threw
+ * @param {LoginError["message"]} refused The error for a `4xx` answer
+ * @returns {LoginError} The error to throw
+ */
+const loginError = (e: unknown, refused: LoginError["message"]): LoginError => {
+  const message = e instanceof ApiError && e.status < 500 ? refused : "no connection";
+  console.error("[login]", message, e);
+  return { message };
 };
 
 /**
@@ -184,52 +227,90 @@ const openLoginResponse = (masterSecret: Uint8Array, res: LoginResponse): FMKSes
  *
  * @param {string} username Username, from user input
  * @param {string} password Plaintext password, recieved from user input
+ * @param {(step: AuthStep) => void} [onStep] Called as each step starts, for showing progress
+ * @param {boolean} [remember] "Remember me": the server keeps the session a month, not a day
  *
  * @returns {Promise<FMKSession>} The session id and the master key (raw bytes)
- * @throws {LoginError} `user not found` (prelogin failed) or `wrong credentials` (login failed)
+ * @throws {LoginError} `user not found` (prelogin), `wrong credentials` (login), or `no connection`
  */
-const login = async (username: string, password: string): Promise<FMKSession> => {
+const login = async (
+  username: string,
+  password: string,
+  onStep?: (step: AuthStep) => void,
+  remember = false,
+): Promise<FMKSession> => {
+  onStep?.("prelogin");
   /**
    * Step 1: Prelogin
    */
   let prelogin: PreloginResponse;
   try {
     prelogin = await api.post<PreloginResponse>("/prelogin", { username }, { auth: false });
-  } catch {
-    console.error("[login][error]", "user not found");
-    throw { message: "user not found" } as LoginError;
+  } catch (e) {
+    throw loginError(e, "user not found");
   }
 
   console.log("[login]", "prelogin complete, proceeding with next step");
+  onStep?.("derive");
 
-  const masterSecret = generateMasterSecret(
+  const masterSecret = await generateMasterSecret(
     password,
     b64dec(prelogin.kdf_salt),
     prelogin.kdf_iterations,
     prelogin.kdf_mem_kib,
     prelogin.kdf_algo,
   );
+  // The master secret is wiped once the keys are unwrapped, or the login failed
+  try {
+    return await verifyAndUnlock(username, masterSecret, remember, onStep);
+  } finally {
+    wipe(masterSecret);
+  }
+};
+
+/**
+ * Steps 2 and 3 of `login`: prove the password (`/login`), then unwrap the
+ * keys and the session id.
+ *
+ * @param {string} username Username, from user input
+ * @param {Uint8Array} masterSecret The master secret derived from the password
+ * @param {boolean} remember "Remember me"
+ * @param {(step: AuthStep) => void} [onStep] Called as each step starts
+ * @returns {Promise<FMKSession>} The session id and the master key (raw bytes)
+ * @throws {LoginError} `wrong credentials`, or `no connection`
+ */
+const verifyAndUnlock = async (
+  username: string,
+  masterSecret: Uint8Array,
+  remember: boolean,
+  onStep?: (step: AuthStep) => void,
+): Promise<FMKSession> => {
   const authHash = b64enc(generateAuthHash(masterSecret));
 
   /**
    * Step 2: Login
    */
   console.log("[login]", "hash computed, attempting login");
+  onStep?.("verify");
 
   let loginResponse: LoginResponse;
   try {
-    loginResponse = await api.post<LoginResponse>("/login", { username, authHash }, { auth: false });
-  } catch {
-    console.error("[login]", "wrong credentials");
-    throw { message: "wrong credentials" } as LoginError;
+    loginResponse = await api.post<LoginResponse>(
+      "/login",
+      { username, authHash, remember },
+      { auth: false },
+    );
+  } catch (e) {
+    throw loginError(e, "wrong credentials");
   }
 
   /**
    * Step 3: Unwrap the keys and the session id
    */
   console.log("[login]", "login successful, unsealing session ID...");
+  onStep?.("unlock");
 
   return openLoginResponse(masterSecret, loginResponse);
 };
 
-export { api, ApiError, login, register };
+export { api, ApiError, login, onUnauthorized, register };

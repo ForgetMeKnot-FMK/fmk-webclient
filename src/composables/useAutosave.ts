@@ -1,4 +1,3 @@
-import { api } from "@/lib/FMK/api";
 import {
   DEFAULT_META,
   metaOf,
@@ -6,20 +5,18 @@ import {
   seal,
   titleOf,
   type KnotAttributesData,
-  type KnotAttributesRow,
   type KnotMeta,
 } from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
+import { newLocalId, useOutboxStore, type KnotAttributesWriteResult } from "@/stores/outbox";
 import { useSessionStore } from "@/stores/session";
-import { useSyncStore } from "@/stores/sync";
 import type { Knot } from "@/types/globals";
-import { getVizelMarkdown, type Editor } from "@vizel/core";
-import { useVizelState } from "@vizel/vue";
 import {
   onClickOutside,
   onKeyStroke,
   useEventListener,
   useIntervalFn,
+  useThrottleFn,
   useTimeAgo,
   watchDebounced,
   type MaybeComputedElementRef,
@@ -29,7 +26,8 @@ import { computed, ref, watch, type Ref } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 
 const INTERVAL_MS = 10_000;
-const TYPING_IDLE_MS = 1_000;
+const TYPING_IDLE_MS = 2_000; // a pause in typing this long saves at once (phones have no Ctrl+S)
+const AFTER_TYPING_MIN_GAP_MS = 5_000; // at most one of those saves per this long
 
 type KnotPayload = {
   encrypted_content: string;
@@ -46,34 +44,36 @@ type KnotAttributesPayload = { data: string; data_iv: string };
 // meta is null when the knot has no attributes row yet
 export type AutosaveInitial = { doc: Knot; knotKey: Uint8Array; meta: KnotMeta | null };
 
+/**
+ * Saves the knot open in the editor, encrypted, without a save button.
+ *
+ * 1. It saves 2s after typing stops (at most once per 5s, for phones without
+ *    Ctrl+S), every 10s (the clock waits while typing), on Ctrl/Cmd+S, on a
+ *    click outside the editor, when the window loses focus or the tab is
+ *    hidden, and when leaving the page.
+ * 2. Opening a knot does not count as an edit: nothing is saved until it
+ *    changes.
+ * 3. A new knot is created on its first save (POST), not while it is blank.
+ *    Later saves update it (PUT).
+ * 4. The knot's attributes (title, preview, pin, color, labels...) are saved
+ *    after it, only when they changed.
+ * 5. Saves run one at a time. A failed save sets `status` to "Couldn't save",
+ *    and the next trigger tries again.
+ *
+ * @param {Readonly<Ref<string | null>>} markdown The knot's Markdown (see useKnotMarkdown); null
+ *   until the editor is ready
+ * @param {MaybeComputedElementRef} container The editor's element (a click outside it saves)
+ * @param {AutosaveInitial} [initial] The knot being opened; none for a new knot
+ * @returns The saved knot (`doc`), its editable `meta`, `status`, the title
+ *   the server has (`savedTitle`), and `process()` to save now
+ */
 export function useAutosave(
-  editor: Readonly<Ref<Editor | null>>,
+  markdown: Readonly<Ref<string | null>>,
   container: MaybeComputedElementRef,
   initial?: AutosaveInitial,
 ) {
-  // Current editor contents as Markdown
-  // Vizel attaches getMarkdown() on the editor's "create" event, so wait for it
-  const ready = ref(false);
   const session = useSessionStore();
   const knots = useKnotsStore();
-  const sync = useSyncStore();
-  watch(
-    editor,
-    (e, _, onCleanup) => {
-      ready.value = !!e?.isInitialized;
-      if (!e || ready.value) return;
-      const onCreate = () => (ready.value = true);
-      e.on("create", onCreate);
-      onCleanup(() => e.off("create", onCreate));
-    },
-    { immediate: true },
-  );
-  // False positive on linter
-  // oxlint-disable-next-line no-unused-vars
-  const tick = useVizelState(() => editor.value);
-  const markdown = computed(
-    () => (tick.value, ready.value && editor.value ? getVizelMarkdown(editor.value) : ""),
-  );
 
   // Server-side doc; null for new knots until the first successful POST
   const doc = ref<Knot | null>(initial?.doc ?? null);
@@ -84,8 +84,8 @@ export function useAutosave(
   const attributes = computed(
     (): KnotAttributesData => ({
       ...meta.value,
-      title: titleOf(markdown.value),
-      preview: previewOf(markdown.value),
+      title: titleOf(markdown.value ?? ""),
+      preview: previewOf(markdown.value ?? ""),
     }),
   );
   let attributesCreated = !!initial?.meta;
@@ -101,16 +101,35 @@ export function useAutosave(
   const lastSaved = ref<string | null>(null);
   const saving = ref(false);
   const failed = ref(false);
+  // The last save is waiting in the outbox (offline)
+  const waiting = ref(false);
+  const outbox = useOutboxStore();
+  // Sent later, in the background: nothing waits any more
+  watch(
+    () => outbox.count,
+    (n) => n === 0 && (waiting.value = false),
+  );
+  // A knot made offline got its server id
+  watch(
+    () => doc.value && outbox.renamed[doc.value.id],
+    (knot) => knot && (doc.value = knot),
+  );
   const editedAt = ref<Date | null>(null);
   const editedAgo = useTimeAgo(() => editedAt.value ?? new Date());
 
-  // The initially loaded content counts as saved; later changes are edits
-  watch(markdown, (md) => {
-    if (lastSaved.value === null) {
-      lastSaved.value = md;
-      lastSavedAttributes.value = JSON.stringify(attributes.value);
-    } else editedAt.value = new Date();
-  });
+  // The content once the editor is ready counts as saved (a new knot: empty); later changes are
+  // edits
+  watch(
+    markdown,
+    (md) => {
+      if (md === null) return;
+      if (lastSaved.value === null) {
+        lastSaved.value = md;
+        lastSavedAttributes.value = JSON.stringify(attributes.value);
+      } else editedAt.value = new Date();
+    },
+    { immediate: true },
+  );
 
   function encryptKnot(md: string): KnotPayload {
     if (!session.masterKey) throw new Error("No master key (not logged in)");
@@ -133,13 +152,30 @@ export function useAutosave(
     return { data, data_iv: iv };
   }
 
-  // Saves may run as the page closes: let them finish
-  const KEEPALIVE = { keepalive: true };
+
+  // A new knot saved while offline: the doc it will be, with a local id for now
+  function localDoc(id: string, knot: KnotPayload): Knot {
+    const now = new Date().toISOString();
+    return {
+      ...knot,
+      id,
+      owner_id: "",
+      key_version: 1,
+      revision: 0,
+      created_at: now,
+      updated_at: now,
+    };
+  }
 
   // Keep the index card and the open-knot cache in step with what was just saved
   function syncStore(id: string, savedDoc: Knot) {
     const a = JSON.parse(lastSavedAttributes.value ?? "{}") as KnotAttributesData;
-    knots.upsertCard({ ...a, id, updatedAt: Date.now(), revision: attributesRevision ?? undefined });
+    knots.upsertCard({
+      ...a,
+      id,
+      updatedAt: Date.now(),
+      revision: attributesRevision ?? undefined,
+    });
     knots.remember(id, {
       markdown: lastSaved.value ?? "",
       initial: {
@@ -158,6 +194,19 @@ export function useAutosave(
     attrsJson: string;
     attrs: KnotAttributesPayload;
   };
+  /**
+   * Queues one save. When its turn comes, it first checks what still needs saving
+   * (an earlier save may have covered it).
+   *
+   * 1. The knot, when its content changed, or when a new knot must exist before
+   *    its attributes can be saved.
+   * 2. Then the attributes, when they changed (POST the first time, then PUT).
+   * 3. Each answer's revision goes to the sync store, and the index card and the
+   *    opened-knot cache are updated.
+   *
+   * @param {SaveJob} job What to save: the Markdown and the encrypted knot and attributes
+   * @returns {Promise<void>} The queue, resolved when this save is done (failures set `failed`)
+   */
   function save(job: SaveJob) {
     queue = queue.then(async () => {
       const id0 = doc.value?.id;
@@ -167,31 +216,42 @@ export function useAutosave(
       if (!knotDue && attributesCreated && job.attrsJson === lastSavedAttributes.value) return;
       saving.value = true;
       try {
+        let allSent = true;
         if (knotDue) {
-          // New docs are created with POST; once we have an id, update with PUT.
-          // Both return the saved doc (with its id and revision)
-          doc.value = id0
-            ? await api.put<Knot>(`/knot/${id0}`, job.knot, KEEPALIVE)
-            : await api.post<Knot>("/knot", job.knot, KEEPALIVE);
+          // New docs are created with POST; once we have an id, update with PUT. Offline, the
+          // change waits in the outbox, and a new knot gets a local id until the server has it
+          const knotId = id0 ?? newLocalId();
+          const res = await outbox.write<Knot>({
+            kind: "knot",
+            knotId,
+            create: !id0,
+            body: job.knot,
+          });
+          if (res.sent) doc.value = res.response;
+          else if (!id0) doc.value = localDoc(knotId, job.knot);
+          allSent &&= res.sent;
           lastSaved.value = job.md;
-          sync.noteRevision(doc.value.revision);
         }
         const id = doc.value?.id;
         if (id && (!attributesCreated || job.attrsJson !== lastSavedAttributes.value)) {
-          const attrPath = `/knot/${id}/attr`;
-          const row = attributesCreated
-            ? await api.put<KnotAttributesRow>(attrPath, job.attrs, KEEPALIVE)
-            : await api.post<KnotAttributesRow>(attrPath, job.attrs, KEEPALIVE);
+          const res = await outbox.write<KnotAttributesWriteResult>({
+            kind: "attrs",
+            knotId: id,
+            create: !attributesCreated,
+            body: job.attrs,
+          });
           attributesCreated = true;
-          attributesRevision = row.revision;
-          sync.noteRevision(row.revision);
+          if (res.sent) attributesRevision = res.response.revision;
+          allSent &&= res.sent;
           lastSavedAttributes.value = job.attrsJson;
           savedTitle.value = (JSON.parse(job.attrsJson) as KnotAttributesData).title;
         }
         failed.value = false;
+        if (knotDue || !allSent) waiting.value = !allSent;
         if (id && doc.value && attributesCreated && lastSaved.value !== null)
           syncStore(id, doc.value);
-      } catch {
+      } catch (e) {
+        console.error("[autosave] save failed", e);
         failed.value = true; // retried on the next trigger
       } finally {
         saving.value = false;
@@ -200,9 +260,20 @@ export function useAutosave(
     return queue;
   }
 
+  /**
+   * Saves now if anything changed. Called by every trigger (timer, Ctrl/Cmd+S,
+   * blur, leaving the page...).
+   *
+   * Skips a blank new knot, and anything already saved. Otherwise it encrypts the
+   * current Markdown and attributes and queues a `save`. Any call restarts the 10s
+   * timer.
+   *
+   * @returns {Promise<void>} The save queue
+   */
   function process() {
     restartTimer(); // any save attempt resets the 10s interval
     const md = markdown.value;
+    if (md === null) return queue; // the editor isn't ready
     // A blank new knot is never created (an existing knot can still be emptied)
     if (!doc.value && !md.trim()) return queue;
     const attrsJson = JSON.stringify(attributes.value);
@@ -210,7 +281,8 @@ export function useAutosave(
     if (upToDate && (attributesCreated || !doc.value)) return queue; // nothing new: skip encrypting
     try {
       return save({ md, knot: encryptKnot(md), attrsJson, attrs: encryptAttributes(attrsJson) });
-    } catch {
+    } catch (e) {
+      console.error("[autosave] couldn't encrypt the knot", e);
       failed.value = true; // e.g. not logged in
       return queue;
     }
@@ -224,8 +296,18 @@ export function useAutosave(
 
   // Typing pauses the autosave clock...
   watch(markdown, () => pause());
-  // ...and 1s after the last edit, a fresh 10s interval starts
-  watchDebounced(markdown, () => resume(), { debounce: TYPING_IDLE_MS });
+  // ...and 2s after the last edit, it saves at once (which restarts the 10s clock). Those saves
+  // are throttled: one that comes too soon after the last is skipped, and the clock (running
+  // again) saves instead, so a save never lands in the middle of typing
+  const saveAfterTyping = useThrottleFn(() => process(), AFTER_TYPING_MIN_GAP_MS, false, true);
+  watchDebounced(
+    markdown,
+    () => {
+      resume();
+      saveAfterTyping();
+    },
+    { debounce: TYPING_IDLE_MS },
+  );
 
   // Manual and "leaving" triggers
   onKeyStroke(
@@ -243,6 +325,9 @@ export function useAutosave(
     () => document.visibilityState === "hidden" && process(),
   );
   useEventListener(window, "pagehide", () => process());
+  // The last save failed (and didn't wait on the device): closing the tab would lose the edit,
+  // so the browser asks first. Changes waiting in the outbox are kept, so they don't ask
+  useEventListener(window, "beforeunload", (e) => failed.value && e.preventDefault());
   onBeforeRouteLeave(() => {
     knots.track(process());
   });
@@ -250,8 +335,9 @@ export function useAutosave(
   const status = computed(() => {
     if (saving.value) return "Saving…";
     if (failed.value) return "Couldn't save";
+    if (waiting.value) return "Saved on this device";
     return editedAt.value ? `Edited ${editedAgo.value}` : "";
   });
 
-  return { doc, meta, attributes, savedTitle, markdown, status, save, process };
+  return { doc, meta, attributes, savedTitle, status, save, process };
 }

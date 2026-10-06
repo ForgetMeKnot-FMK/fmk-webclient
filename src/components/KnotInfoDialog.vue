@@ -5,7 +5,7 @@ import TagEditor from "@/components/TagEditor.vue";
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
 import { metaOf, type KnotMeta } from "@/lib/FMK/crypto";
 import { useKnotsStore, type KnotCardData, type OpenedKnot } from "@/stores/knots";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef, watch } from "vue";
 
 // Details of one knot, and its labels, category and tags (each change is saved at once).
@@ -55,7 +55,7 @@ const toggleEditing = (what: "labels" | "category" | "tags") =>
 // "…" while the knot loads
 const date = (iso: string | undefined) => {
   if (!opened.value) return "…";
-  return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+  return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Unknown";
 };
 const size = computed(() => {
   const md = opened.value?.markdown;

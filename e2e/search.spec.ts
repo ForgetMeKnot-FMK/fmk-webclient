@@ -78,9 +78,17 @@ test("56. search with 200 knots: typing stays quick, with placeholders until the
 
   const input = page.locator("[data-knot-search]:visible input");
   await input.click();
+  // Style work for the whole search (typing and the result). It was ~300 ms when cards were
+  // measured one by one as they were added (one page restyle each)
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const styleMs = async () =>
+    1000 * ((await cdp.send("Performance.getMetrics")).metrics.find((m) => m.name === "RecalcStyleDuration")?.value ?? 0);
+  const before = await styleMs();
   await page.keyboard.type("note 1", { delay: 50 });
   await expect(page.locator("[data-search-loading]")).toBeVisible(); // pending: placeholders
   await expect(page.locator("[data-search-loading]")).toBeHidden();
+  expect((await styleMs()) - before).toBeLessThan(150);
   // Note 1, Note 10-19, Note 100-199: every rendered card matches, and the last one is reachable
   const titles = page.locator(".card .card-title");
   await expect.poll(async () => (await titles.allInnerTexts()).every((t) => /^Note 1/.test(t))).toBe(true);

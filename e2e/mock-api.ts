@@ -14,10 +14,11 @@ const CORS = {
 const b64 = (b: Uint8Array) => sodium.to_base64(b, sodium.base64_variants.ORIGINAL);
 
 // Server responses for TEST_USER, built with the same scheme as FMK's register/login
-function makeLoginResponses() {
+// `moderate`: the settings real accounts use (slow, 256 MiB); tests use the fast ones
+function makeLoginResponses(moderate = false) {
   const salt = sodium.randombytes_buf(sodium.crypto_pwhash_SALTBYTES);
-  const ops = sodium.crypto_pwhash_OPSLIMIT_INTERACTIVE; // fast KDF settings for tests
-  const mem = sodium.crypto_pwhash_MEMLIMIT_INTERACTIVE;
+  const ops = moderate ? sodium.crypto_pwhash_OPSLIMIT_MODERATE : sodium.crypto_pwhash_OPSLIMIT_INTERACTIVE;
+  const mem = moderate ? sodium.crypto_pwhash_MEMLIMIT_MODERATE : sodium.crypto_pwhash_MEMLIMIT_INTERACTIVE;
   const algo = sodium.crypto_pwhash_ALG_ARGON2ID13;
   const masterSecret = sodium.crypto_pwhash(32, TEST_USER.password, salt, ops, mem, algo);
   const kek = sodium.crypto_kdf_derive_from_key(32, 1, "fmk_encr", masterSecret);
@@ -28,7 +29,9 @@ function makeLoginResponses() {
   const keys = sodium.crypto_box_keypair();
   const [encrypted_master_key, encrypted_master_key_iv] = wrap(sodium.randombytes_buf(32));
   const [encrypted_priv_key, encrypted_priv_key_iv] = wrap(keys.privateKey);
+  const authKey = sodium.crypto_kdf_derive_from_key(32, 2, "fmk_auth", masterSecret);
   return {
+    authHash: b64(sodium.crypto_hash_sha256(authKey)), // what the right password gives
     prelogin: { kdf_salt: b64(salt), kdf_iterations: ops, kdf_mem_kib: mem, kdf_algo: algo },
     login: {
       encrypted_master_key,
@@ -41,6 +44,9 @@ function makeLoginResponses() {
   };
 }
 
+// Like the server, writes answer with only what the client doesn't have
+const knotWritten = (k: Json) => ({ id: k.id, revision: k.revision, created_at: k.created_at, updated_at: k.updated_at });
+
 // In-memory stand-in for the Go API, installed per browser context.
 // Like the server, every write adds 1 to `revision` and stamps it on the rows it changes
 export class MockApi {
@@ -52,6 +58,16 @@ export class MockApi {
   revision = 0;
   calls: ApiCall[] = [];
   indexDelayMs = 0; // simulate a slow GET /sync (or /knot/attr): answered with the data as of the request
+  registerFails = false; // POST /register answers 500 (like a taken username)
+  offline = false; // every request fails as if the network were down (not recorded)
+  // GET /sessions: the current one (every request counts as it) and another device
+  sessions: Json[] = [
+    { id: "s-here", device_label: "Desktop", browser: "Chrome", os: "Linux", ip: "10.0.0.2", current: true },
+    { id: "s-phone", device_label: "Mobile", browser: "Firefox", os: "Android", ip: "10.0.0.3", current: false },
+  ].map((x) => ({ ...x, user_agent: "", created_at: "2026-10-01T10:00:00Z", last_used_at: new Date().toISOString(), expires_at: "2026-11-01T10:00:00Z" }));
+  loggedOut = false; // POST /logout was called
+  writesFail = false; // knot and attribute writes answer 400 (refused: they don't wait in the outbox)
+  rejected = new Set<string>(); // Bearer headers answered with 401, like an expired or replaced session
   writeDelayMs = 0; // simulate slow writes (POST/PUT/DELETE): stored and answered after the delay
   private nextId = 1;
   private auth!: ReturnType<typeof makeLoginResponses>;
@@ -79,6 +95,11 @@ export class MockApi {
     return JSON.parse(sodium.to_string(plain));
   }
 
+  // TEST_USER with the KDF settings real accounts use (for timing login)
+  useRealKdf() {
+    this.auth = makeLoginResponses(true);
+  }
+
   // Calls matching "METHOD /path" (path may be a RegExp)
   find(method: string, path: string | RegExp) {
     return this.calls.filter(
@@ -95,21 +116,47 @@ export class MockApi {
   private async handle(route: Route) {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    if (this.offline) return route.abort("internetdisconnected");
     const path = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, "");
     const body = (req.postDataJSON() as Json | null) ?? null;
     this.calls.push({ method: req.method(), path, body, auth: req.headers()["authorization"] ?? null });
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data, headers: CORS });
     const now = new Date().toISOString();
     const key = `${req.method()} ${path}`;
+    const bearer = req.headers()["authorization"];
+    if (bearer && this.rejected.has(bearer)) return json({ message: "Unauthorized: no rows in result set" }, 401);
+    if (this.writesFail && req.method() !== "GET" && path.startsWith("/knot")) return json({ message: "Bad request" }, 400);
     if (req.method() !== "GET" && this.writeDelayMs) await new Promise((r) => setTimeout(r, this.writeDelayMs));
 
-    if (key === "POST /prelogin") return json(this.auth.prelogin);
-    if (key === "POST /login") return json(this.auth.login);
-    if (key === "POST /register") return json({}, 201);
+    // Like the server: an unknown username is 404, a wrong password 401
+    if (key === "POST /prelogin" || key === "POST /login") {
+      if (body!.username !== TEST_USER.username) return json({ message: "User not found" }, 404);
+      if (key === "POST /prelogin") return json(this.auth.prelogin);
+      if (body!.authHash !== this.auth.authHash) return json({ message: "Wrong credentials" }, 401);
+      return json(this.auth.login);
+    }
+    if (key === "GET /user") return json({ id: "u1", name: "Test User", username: TEST_USER.username, created_at: "2026-09-01T10:00:00Z" });
+    if (key === "GET /sessions") return json(this.sessions);
+    if (key === "DELETE /sessions") {
+      const ended = this.sessions.filter((x) => !x.current).length;
+      this.sessions = this.sessions.filter((x) => x.current);
+      return json({ ended });
+    }
+    const sessionId = path.match(/^\/sessions\/([^/]+)$/)?.[1];
+    if (sessionId && req.method() === "DELETE") {
+      if (!this.sessions.some((x) => x.id === sessionId)) return json({ message: "Session not found" }, 404);
+      this.sessions = this.sessions.filter((x) => x.id !== sessionId);
+      return route.fulfill({ status: 204, headers: CORS });
+    }
+    if (key === "POST /logout") {
+      this.loggedOut = true;
+      return route.fulfill({ status: 204, headers: CORS });
+    }
+    if (key === "POST /register") return this.registerFails ? json({ message: "taken" }, 500) : json({ id: "u1" }, 201);
     if (key === "POST /knot") {
       const id = `k${this.nextId++}`;
       this.knots.set(id, { ...body, id, key_version: 1, revision: ++this.revision, created_at: now, updated_at: now });
-      return json(this.knots.get(id), 201);
+      return json(knotWritten(this.knots.get(id)!), 201);
     }
     if (key === "GET /knot/attr") {
       const rows = [...this.attrs].map(([id, a]) => ({ ...a, knot_id: id }));
@@ -162,7 +209,7 @@ export class MockApi {
         revision: ++this.revision,
         updated_at: now,
       };
-      return json(this.userAttrs, req.method() === "POST" ? 201 : 200);
+      return json({ revision: this.userAttrs.revision, updated_at: now }, req.method() === "POST" ? 201 : 200);
     }
 
     const attr = path.match(/^\/knot\/([^/]+)\/attr$/);
@@ -171,7 +218,7 @@ export class MockApi {
       if (req.method() === "GET") return this.attrs.has(id) ? json({ ...this.attrs.get(id), knot_id: id }) : json({}, 404);
       if (!this.knots.has(id)) return json({}, 404);
       this.attrs.set(id, { ...body, owner_id: "u1", key_version: 1, revision: ++this.revision, updated_at: now });
-      return json({ ...this.attrs.get(id), knot_id: id }, req.method() === "POST" ? 201 : 200);
+      return json({ knot_id: id, revision: this.revision, updated_at: now }, req.method() === "POST" ? 201 : 200);
     }
 
     const knot = path.match(/^\/knot\/([^/]+)$/);
@@ -188,7 +235,7 @@ export class MockApi {
         return json({ revision: this.revision });
       }
       this.knots.set(id, { ...this.knots.get(id), ...body, id, revision: ++this.revision, updated_at: now });
-      return json(this.knots.get(id));
+      return json(knotWritten(this.knots.get(id)!));
     }
 
     return json({ message: "not mocked" }, 404);

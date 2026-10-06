@@ -122,7 +122,7 @@ const NOTES: Note[] = [
     category: "travel",
   },
   {
-    md: "# Quotes\n\n> The best way out is always through. — Robert Frost",
+    md: "# Quotes\n\n> The best way out is always through. (Robert Frost)",
     tags: ["quotes"],
     labels: [],
     category: "reading",

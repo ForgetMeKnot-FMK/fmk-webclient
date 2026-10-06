@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ColorPicker from "@/components/ColorPicker.vue";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { useTemplateRef } from "vue";
 
 defineProps<{ count: number; allPinned: boolean }>();
@@ -17,15 +17,15 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
 
 <template>
   <div class="navbar bg-base-200 rounded-box min-h-0 h-full py-0 px-2 gap-2">
-    <button class="btn btn-ghost btn-sm btn-circle" title="Clear selection" @click="emit('clear')">
+    <button class="btn btn-ghost btn-sm btn-circle text-soft" title="Clear selection" @click="emit('clear')">
       <Icon icon="lucide:x" />
     </button>
-    <span class="flex-1 font-semibold">{{ count }} selected</span>
+    <span class="flex-1 font-semibold text-soft">{{ count }} selected</span>
 
     <!-- One knot: its labels, category, tags and details (the Info dialog) -->
     <button
       v-if="count === 1"
-      class="btn btn-ghost btn-sm"
+      class="btn btn-ghost btn-sm text-soft"
       title="Labels & details"
       @click="emit('organize')"
     >
@@ -34,7 +34,7 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
     </button>
 
     <button
-      class="btn btn-ghost btn-sm"
+      class="btn btn-ghost btn-sm text-soft"
       :title="allPinned ? 'Unpin' : 'Pin'"
       @click="emit('pin', !allPinned)"
     >
@@ -43,7 +43,7 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
     </button>
 
     <div class="dropdown dropdown-end">
-      <div tabindex="0" role="button" class="btn btn-ghost btn-sm" title="Color">
+      <div tabindex="0" role="button" class="btn btn-ghost btn-sm text-soft" title="Color">
         <Icon icon="lucide:palette" />
         <span class="hidden sm:inline">Color</span>
       </div>

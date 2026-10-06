@@ -1,21 +1,50 @@
 <script setup lang="ts">
+import AuthProgress from "@/components/AuthProgress.vue";
+import { Icon } from "@iconify/vue/offline";
+import { register as fmkRegister, type AuthStep } from "@/lib/FMK/api";
 import { ref } from "vue";
 
 const name = ref("");
 const username = ref("");
 const password = ref("");
 
+// The step registration is on, while it runs (AuthProgress); null when idle
+const step = ref<AuthStep | null>(null);
+// The outcome of the last try: the form gives way to a welcome when it worked
+const created = ref(false);
+const failed = ref(false);
+
 async function register() {
-  await window.FMK.auth.register(name.value, username.value, password.value);
+  failed.value = false;
+  try {
+    created.value = await fmkRegister(
+      name.value,
+      username.value,
+      password.value,
+      (s) => (step.value = s),
+    );
+    failed.value = !created.value;
+  } finally {
+    step.value = null;
+  }
 }
 </script>
 
 <template>
   <div class="hero h-full">
     <div class="card card-border bg-base-100 w-full max-w-sm">
-      <form class="card-body gap-4" @submit.prevent="register">
+      <!-- Registered: a welcome, and the way to log in (with the username filled in) -->
+      <div v-if="created" class="card-body items-center text-center gap-4" data-registered>
+        <Icon icon="lucide:circle-check" class="size-12 text-success" />
+        <h2 class="card-title">Your account is ready</h2>
+        <p class="text-base-content/70">Welcome, {{ name }}. Log in to tie your first knot.</p>
+        <RouterLink :to="{ path: '/login', query: { username } }" class="btn btn-primary w-full">
+          Log in
+        </RouterLink>
+      </div>
+      <form v-else class="card-body gap-4" @submit.prevent="register">
         <h2 class="card-title">Register</h2>
-        <fieldset class="fieldset">
+        <fieldset class="fieldset" :disabled="!!step">
           <label class="label" for="name">Name</label>
           <input
             id="name"
@@ -64,7 +93,11 @@ async function register() {
             At least 8 characters, including a number and a lowercase letter
           </p>
         </fieldset>
-        <button type="submit" class="btn">Register</button>
+        <div v-if="failed" role="alert" class="alert alert-error alert-soft text-sm">
+          Couldn't create the account. The username may be taken.
+        </div>
+        <button type="submit" class="btn" :disabled="!!step">Register</button>
+        <AuthProgress :step="step" />
       </form>
     </div>
   </div>

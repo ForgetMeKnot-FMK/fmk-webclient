@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { ref } from "vue";
 
 const themes = [
@@ -39,13 +39,13 @@ const themes = [
   "abyss",
   "silk",
 ];
-const defaultTheme: string = "autumn";
+const defaultTheme: string = "cupcake";
 const current = ref(defaultTheme);
 </script>
 
 <template>
   <div class="dropdown dropdown-end">
-    <div tabindex="0" role="button" class="btn btn-sm" title="Theme">
+    <div tabindex="0" role="button" class="btn btn-sm text-soft" title="Theme">
       <Icon icon="lucide:sun-moon" />
       <svg
         width="12"

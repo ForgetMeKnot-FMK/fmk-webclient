@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import KnotEditor from "@/components/KnotEditor.vue";
 import { useKnotsStore, type OpenedKnot } from "@/stores/knots";
+import { isLocalId } from "@/stores/outbox";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -50,9 +51,10 @@ watch(
   { immediate: true },
 );
 
-// First save of a new knot: point the URL at it, so reload/back reopen the same knot
+// First save of a new knot, or a knot made offline getting its server id: point the URL at it,
+// so reload/back reopen the same knot
 function onCreated(id: string) {
-  if (knotId.value) return;
+  if (knotId.value && !isLocalId(knotId.value)) return;
   adoptedId = id;
   router.replace(`/editor/${id}`);
 }

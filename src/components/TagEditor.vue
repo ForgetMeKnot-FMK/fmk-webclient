@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { cleanTag, useTaxonomy } from "@/composables/useTaxonomy";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useId } from "vue";
 
 // Free-form tags: type and press Enter (or a comma); Backspace on an empty field removes the last

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTaxonomy } from "@/composables/useTaxonomy";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed } from "vue";
 import { useRoute } from "vue-router";
 

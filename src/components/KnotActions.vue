@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ColorPicker from "@/components/ColorPicker.vue";
 import type { KnotMeta } from "@/lib/FMK/crypto";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 
 const meta = defineModel<KnotMeta>("meta", { required: true });
 

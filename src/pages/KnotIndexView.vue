@@ -176,8 +176,17 @@ function blockClickAfterDrag(e: MouseEvent) {
   e.stopPropagation();
 }
 
-// After a drop, give only the moved card an order between its new neighbours: one save per drag.
-// `list`: the section in its new order (from VirtualMasonry)
+/**
+ * Saves a drop: only the moved card changes. Its `order` goes between its new
+ * neighbours (higher comes first), so each drag is one save.
+ *
+ * Example: dropped between cards with order 300 and 100, it gets 200. At the
+ * top, above 300, it gets 301.
+ *
+ * @param {KnotCardData[]} list The section in its new order
+ * @param {number} i The moved card's new position
+ * @returns {Promise<void>} Resolves once saved (a failure shows an error)
+ */
 async function onReorder(list: KnotCardData[], i: number) {
   const card = list[i];
   if (!card) return;
@@ -207,7 +216,7 @@ async function onReorder(list: KnotCardData[], i: number) {
       class="drawer-content min-w-0 h-full overflow-auto px-4 pb-4 max-sm:pt-4 max-sm:pb-24"
     >
       <div
-        class="sticky top-0 z-20 -mx-4 px-4 py-4 bg-base-100 max-sm:fixed max-sm:inset-x-0 max-sm:z-40 max-sm:mx-0 max-sm:min-h-18 max-sm:py-3 max-sm:bg-base-200"
+        class="sticky top-0 z-20 -mx-4 px-4 pt-4 pb-2 bg-base-100 max-sm:fixed max-sm:inset-x-0 max-sm:z-40 max-sm:mx-0 max-sm:min-h-18 max-sm:py-3 max-sm:bg-base-200"
         :class="{ 'max-sm:hidden': !selecting }"
       >
         <!-- Same width as the cards below, so the header lines up with them -->
@@ -224,7 +233,7 @@ async function onReorder(list: KnotCardData[], i: number) {
           />
           <div v-else class="flex items-center justify-between gap-2">
             <IndexBreadcrumbs class="shrink" />
-            <KnotSearchBar v-if="!trash" hotkey class="max-sm:hidden w-80" />
+            <KnotSearchBar v-if="!trash" hotkey class="max-sm:hidden w-96" />
             <RouterLink to="/editor" class="btn btn-sm shrink-0">New knot</RouterLink>
           </div>
         </div>
@@ -242,8 +251,9 @@ async function onReorder(list: KnotCardData[], i: number) {
         {{ knots.cards.length ? "No knots here." : "No knots yet." }}
       </p>
 
-      <!-- Measured even in the trash: the header above lines up with it -->
-      <div ref="area">
+      <!-- Measured even in the trash: the header above lines up with it. The top padding keeps
+           the first row's selection ring and tick (just outside each card) clear of the header -->
+      <div ref="area" class="sm:pt-3">
         <div v-show="!trash" class="relative" :style="layout.boardStyle">
           <!-- While a search is pending: placeholders over the grid -->
           <SearchSkeleton :grid-style="layout.gridStyle" />

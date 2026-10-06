@@ -10,15 +10,22 @@ import {
   metaOf,
   type KnotMeta,
 } from "@/lib/FMK/crypto";
+import { isLocalId, useOutboxStore } from "@/stores/outbox";
 import { useSessionStore } from "@/stores/session";
 import { useSyncStore, type SyncResponse } from "@/stores/sync";
 import type { Knot } from "@/types/globals";
+import { LRUCache } from "lru-cache";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
 // `revision`: of the attributes row the card came from (0 if unknown); an older row is ignored
 export type KnotCardData = KnotAttributesData & { id: string; updatedAt: number; revision: number };
 export type OpenedKnot = { markdown: string; initial: AutosaveInitial };
+
+// Size of the opened-knots cache: VITE_OPENED_KNOTS_CACHE_SIZE, or 20 when unset or not a
+// whole number above 0
+const openedSize = Math.floor(Number(import.meta.env.VITE_OPENED_KNOTS_CACHE_SIZE));
+const OPENED_MAX = openedSize > 0 ? openedSize : 20;
 
 // In-memory only: decrypted data never touches storage and is cleared on logout
 export const useKnotsStore = defineStore("knots", () => {
@@ -47,20 +54,23 @@ export const useKnotsStore = defineStore("knots", () => {
     await Promise.allSettled(pending);
   }
 
-  /*
-  Applies a GET /sync answer (from the sync store).
-
-  1. Each changed attributes row replaces its card, unless the card is from a
-     newer row. A save of this device can finish before an older answer comes.
-  2. Deleted knots lose their card and their cached content.
-  3. Knots whose content changed lose their cached content. They are fetched
-     again when opened.
-  4. A full answer (`since=0`) has every card. Cards that are not in it are
-     dropped, unless they were saved after it was read.
-
-  Example: a card is at row revision 40. The answer has its row at 38, read
-  before this device saved 40. The card keeps 40.
-  */
+  /**
+   * Applies a GET /sync answer (from the sync store).
+   *
+   * 1. Each changed attributes row replaces its card, unless the card is from a
+   *    newer row. A save of this device can finish before an older answer comes.
+   * 2. Deleted knots lose their card and their cached content.
+   * 3. Knots whose content changed lose their cached content. They are fetched
+   *    again when opened.
+   * 4. A full answer (`since=0`) has every card. Cards that are not in it are
+   *    dropped, unless they were saved after it was read.
+   *
+   * Example: a card is at row revision 40. The answer has its row at 38, read
+   * before this device saved 40. The card keeps 40.
+   *
+   * @param {SyncResponse} res The GET /sync answer
+   * @param {boolean} full True for a full answer (`since=0`): it has every card
+   */
   function applySync(res: SyncResponse, full: boolean) {
     const key = masterKey();
     const keep = full ? cards.value.filter((c) => c.revision > res.revision) : cards.value;
@@ -92,7 +102,12 @@ export const useKnotsStore = defineStore("knots", () => {
     loaded.value = true;
   }
 
-  // Without a `revision`, the card keeps the one it has (its attributes row didn't change)
+  /**
+   * Adds a card, or replaces the one with the same id. Without a `revision`, the
+   * card keeps the one it has (its attributes row didn't change).
+   *
+   * @param {KnotCardData} card The card (its `revision` may be left out)
+   */
   function upsertCard(card: Omit<KnotCardData, "revision"> & { revision?: number }) {
     const i = cards.value.findIndex((c) => c.id === card.id);
     const revision = card.revision ?? cards.value[i]?.revision ?? 0;
@@ -100,16 +115,33 @@ export const useKnotsStore = defineStore("knots", () => {
     else cards.value.push({ ...card, revision });
   }
 
-  // Pin/color change from the index: update locally, save, revert on failure
+  /**
+   * Changes a card's pin, color, order, labels, category or tags, and saves it.
+   *
+   * 1. Update the card at once, so the change shows.
+   * 2. Save its attributes (PUT), with the title and preview it has.
+   * 3. Note the answer's revision, and update an opened copy of the knot, so its
+   *    editor doesn't save the old values back.
+   * 4. If saving fails, put the old values back and throw.
+   *
+   * @param {KnotCardData} card The card to change
+   * @param {KnotMeta} meta The new values
+   * @returns {Promise<void>} Resolves once saved
+   * @throws {Error} If saving fails
+   */
   async function saveMeta(card: KnotCardData, meta: KnotMeta) {
     const previous = metaOf(card);
     Object.assign(card, metaOf(meta));
     try {
       const json = JSON.stringify({ ...metaOf(card), title: card.title, preview: card.preview });
       const { data, iv } = seal(json, masterKey(), "knot_attributes");
-      const row = await api.put<KnotAttributesRow>(`/knot/${card.id}/attr`, { data, data_iv: iv });
-      card.revision = row.revision;
-      useSyncStore().noteRevision(row.revision);
+      // Offline, the change waits in the outbox, and the card keeps it
+      await useOutboxStore().write({
+        kind: "attrs",
+        knotId: card.id,
+        create: false,
+        body: { data, data_iv: iv },
+      });
       const hit = opened.get(card.id);
       if (hit) hit.initial.meta = metaOf(meta); // keep a prefetched editor from saving stale meta
     } catch (e) {
@@ -119,11 +151,28 @@ export const useKnotsStore = defineStore("knots", () => {
   }
 
   // --- Opened knots (decrypted content), for instant opening ---
-  const opened = new Map<string, OpenedKnot>();
+  // At most OPENED_MAX are kept; the least recently used is dropped first (and fetched again
+  // when next opened or hovered)
+  const opened = new LRUCache<string, OpenedKnot>({ max: OPENED_MAX });
   const inflight = new Map<string, Promise<OpenedKnot>>();
 
+  /**
+   * Fetches a knot and its attributes, and decrypts them.
+   *
+   * @param {string} id The knot's id
+   * @returns {Promise<OpenedKnot>} Its Markdown, and what the editor needs to save it
+   * @throws {Error} If the knot can't be fetched or decrypted
+   */
   async function fetchKnot(id: string): Promise<OpenedKnot> {
     const key = masterKey();
+    // A knot made offline: from its waiting create, with the meta its card has
+    if (isLocalId(id)) {
+      const knot = await useOutboxStore().localKnot(id);
+      const knotKey = unwrapKnotKey(knot, key);
+      const card = cards.value.find((c) => c.id === id);
+      const initial = { doc: knot, knotKey, meta: card ? metaOf(card) : null };
+      return { markdown: decryptContent(knot, knotKey), initial };
+    }
     const [knot, attrs] = await Promise.all([
       api.get<Knot>(`/knot/${id}`),
       api.get<KnotAttributesRow>(`/knot/${id}/attr`).catch(() => null), // may not exist yet
@@ -134,7 +183,13 @@ export const useKnotsStore = defineStore("knots", () => {
     return { markdown: decryptContent(knot, knotKey), initial: { doc: knot, knotKey, meta } };
   }
 
-  // Fetch + decrypt once; concurrent callers share the same request
+  /**
+   * Fetches and decrypts a knot once, and keeps it (see OPENED_MAX), so opening it
+   * is instant. Calls for a knot already on its way share that request.
+   *
+   * @param {string} id The knot's id
+   * @returns {Promise<OpenedKnot>} The opened knot
+   */
   function prefetch(id: string): Promise<OpenedKnot> {
     const hit = opened.get(id);
     if (hit) return Promise.resolve(hit);
@@ -148,48 +203,96 @@ export const useKnotsStore = defineStore("knots", () => {
     return p;
   }
 
-  // Delete several knots; returns how many failed (those stay in the list)
+  /**
+   * Deletes knots (they go to the trash). Each one is its own request; those that
+   * fail stay on the index.
+   *
+   * @param {string[]} ids The knots' ids
+   * @returns {Promise<number>} How many could not be deleted
+   */
   async function deleteKnots(ids: string[]) {
+    // Offline, a delete waits in the outbox; its card goes at once either way
+    const outbox = useOutboxStore();
     const results = await Promise.allSettled(
-      ids.map((id) => api.delete<{ revision: number }>(`/knot/${id}`)),
+      ids.map((id) => outbox.write({ kind: "delete", knotId: id })),
     );
     const deleted = new Set(ids.filter((_, i) => results[i]!.status === "fulfilled"));
-    // Lowest first: deletes that ran side by side got one revision each, so none needs a pull
-    results
-      .flatMap((r) => (r.status === "fulfilled" ? [r.value.revision] : []))
-      .sort((a, b) => a - b)
-      .forEach(useSyncStore().noteRevision);
     cards.value = cards.value.filter((c) => !deleted.has(c.id));
     deleted.forEach((id) => opened.delete(id));
     return ids.length - deleted.size;
   }
 
-  // --- Trash: deleted knots, from the server (not kept here) ---
+  /**
+   * Loads the trash: the attributes of deleted knots, decrypted. Unreadable rows
+   * are left out. The list is not kept here.
+   *
+   * @returns {Promise<KnotCardData[]>} The deleted knots, last deleted first
+   */
   async function loadTrash() {
     const key = masterKey();
     const rows = await api.get<KnotAttributesRow[]>("/knot/trash");
     return rows.flatMap((row) => {
       try {
-        return [{ ...decryptAttributes(row, key), id: row.knot_id, updatedAt: Date.parse(row.updated_at), revision: row.revision }];
+        return [
+          {
+            ...decryptAttributes(row, key),
+            id: row.knot_id,
+            updatedAt: Date.parse(row.updated_at),
+            revision: row.revision,
+          },
+        ];
       } catch {
         return []; // unreadable: left out, like on the index
       }
     });
   }
 
-  // Takes a knot out of the trash; its card comes back on the index
+  /**
+   * Takes a knot out of the trash. The server's answer puts its card back on the
+   * index.
+   *
+   * @param {string} id The knot's id
+   * @returns {Promise<void>} Resolves once restored
+   * @throws {Error} If the request fails
+   */
   async function restoreKnot(id: string) {
     const res = await api.post<{ revision: number; knot_attributes: KnotAttributesRow | null }>(
       `/knot/${id}/restore`,
       undefined,
     );
     const rows = res.knot_attributes ? [res.knot_attributes] : [];
-    applySync({ revision: res.revision, knot_attributes: rows, knots: [], deleted: [], user_attributes: null }, false);
+    applySync(
+      {
+        revision: res.revision,
+        knot_attributes: rows,
+        knots: [],
+        deleted: [],
+        user_attributes: null,
+      },
+      false,
+    );
     useSyncStore().noteRevision(res.revision);
   }
 
   // The knot being opened/closed: only its card takes part in the card ↔ editor transition
   const activeId = ref<string | null>(null);
+
+  /**
+   * The server created a knot made offline: its card and its opened copy
+   * take the server's id.
+   *
+   * @param {string} localId The id it had here
+   * @param {Knot} knot The knot the server made
+   */
+  function rename(localId: string, knot: Knot) {
+    const card = cards.value.find((c) => c.id === localId);
+    if (card) card.id = knot.id;
+    const hit = opened.get(localId);
+    if (hit) {
+      opened.delete(localId);
+      opened.set(knot.id, { ...hit, initial: { ...hit.initial, doc: knot } });
+    }
+  }
 
   const cached = (id: string) => opened.get(id);
   const remember = (id: string, knot: OpenedKnot) => opened.set(id, knot);
@@ -220,6 +323,7 @@ export const useKnotsStore = defineStore("knots", () => {
     prefetch,
     cached,
     remember,
+    rename,
     clear,
   };
 });

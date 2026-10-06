@@ -99,3 +99,41 @@ test("51. phones: the app bar button opens the sidebar; picking a filter closes 
   await expect.poll(() => crumbs(page)).toEqual(["All knots", "Reading"]);
   await page.screenshot({ path: "test-results/crumbs-phone.png", clip: { x: 0, y: 0, width: 390, height: 300 } });
 });
+
+test("87. expanding the sidebar (fewer columns) keeps every card's height: no overlaps", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  // Cards of different heights, most taller than the 160px a card gets before it is measured
+  const knots = Array.from({ length: 8 }, (_, i) => ({
+    title: `Card ${i + 1}`,
+    preview: Array.from({ length: 3 + i * 2 }, (_, l) => `- line ${l + 1}`).join("\n"),
+  }));
+  await seed(page, api, knots);
+  const boxes = () =>
+    page.locator(".card").evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { x: Math.round(r.left), top: r.top, bottom: r.bottom };
+      }),
+    );
+  // Within each column, every card starts below the one above it
+  const overlaps = async () => {
+    const byColumn = new Map<number, { top: number; bottom: number }[]>();
+    for (const b of await boxes()) byColumn.set(b.x, [...(byColumn.get(b.x) ?? []), b]);
+    return [...byColumn.values()].flatMap((col) =>
+      col.sort((a, b) => a.top - b.top).slice(1).filter((b, i) => b.top < col[i]!.bottom),
+    ).length;
+  };
+  const columns = async () => new Set((await boxes()).map((b) => b.x)).size;
+
+  const before = await columns();
+  expect(await overlaps()).toBe(0);
+  await sidebar(page).getByTitle("Toggle sidebar").click();
+  await expect.poll(columns).toBeLessThan(before); // the sidebar takes a column's room
+  await page.waitForTimeout(400); // the cards glide to their new columns
+  expect(await overlaps()).toBe(0);
+
+  await sidebar(page).getByTitle("Toggle sidebar").click(); // and back
+  await expect.poll(columns).toBe(before);
+  await page.waitForTimeout(400);
+  expect(await overlaps()).toBe(0);
+});

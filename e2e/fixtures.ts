@@ -53,3 +53,11 @@ export async function showMarkdownPreview(page: Page) {
     .first()
     .click();
 }
+
+// Log out through the avatar menu: Logout, then the confirmation's Logout (or Cancel)
+export async function logOut(page: Page, confirm = true) {
+  await page.getByTitle("Account").click();
+  await page.getByRole("button", { name: "Logout" }).first().click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByRole("button", { name: confirm ? "Logout" : "Cancel" }).click();
+}

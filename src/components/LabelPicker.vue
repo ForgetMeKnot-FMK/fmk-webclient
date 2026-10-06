@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef } from "vue";
 
 // Keep's "Label note": filter or name a new label, tick the ones the knot has

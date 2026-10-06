@@ -3,6 +3,14 @@
 @plugin "daisyui" {
   themes: all;
 }
+/* `prose`: the rich editor's text styles (Tiptap has none of its own; DaisyUI colors them) */
+@plugin "@tailwindcss/typography";
+
+/* Softer text for bars and menus (the app bar, the editor's toolbar and table menus, the selection
+   bar): one level for all of them, changed here */
+@utility text-soft {
+  @apply text-base-content/70;
+}
 
 /* --- Typography: Libron (self-hosted) for all text; code stays monospace --- */
 @font-face {
@@ -45,10 +53,10 @@
   --font-sans: "Libron", ui-serif, Georgia, serif; /* serif fallbacks: Libron is a slab serif */
 }
 /* Libron's large x-height looks cramped at the usual tight heading line-heights (1.2-1.33).
-   Unlayered: beats Tailwind's text-* line-heights; the Vizel rule matches Vizel's own specificity */
+   Unlayered: beats Tailwind's text-* line-heights; the editor rule matches `prose`'s specificity */
 h1, h2, h3, h4, h5, h6,
 .card-title,
-.vizel-editor :is(h1, h2, h3, h4, h5, h6) {
+.prose :is(h1, h2, h3, h4, h5, h6) {
   line-height: 1.35;
 }
 
@@ -214,7 +222,6 @@ h1, h2, h3, h4, h5, h6,
   display: none;
 }
 
-/* Map Vizel's theme variables to the active DaisyUI theme */
 /* --- Text contrast: themes' full text color is harsh on their background; text uses a softened
    mix instead (85% text, 15% background, so it stays opaque and works in light and dark themes).
    Colored buttons (primary, error, ...) keep their own contrast */
@@ -228,71 +235,6 @@ body {
 /* Only the active tab: inactive ones keep DaisyUI's dimmer color */
 .tab.tab-active {
   color: var(--text);
-}
-
-body {
-  --vizel-primary: var(--color-primary);
-  --vizel-primary-hover: var(--color-primary);
-  --vizel-primary-foreground: var(--color-primary-content); /* e.g. a checked task's tick */
-  --vizel-background: var(--color-base-100);
-  --vizel-foreground: var(--text);
-  --vizel-border: var(--color-base-300);
-  --vizel-muted: var(--color-base-200);
-  --vizel-accent: var(--color-base-200);
-  --vizel-font-sans: var(--font-sans);
-  /* The card already pads the editor: text lines up with the header and toolbar */
-  --vizel-editor-padding: 0.5rem 0;
-}
-
-.vizel-code-block {
-  --vizel-primary: var(--color-neutral-content);
-}
-
-/* Hiccups */
-/* Tiptap parks Vizel's drag handle at the editor's top-left until the first hover (and Vizel
-   shows it faintly there): only show it while it's on a block, or being dragged */
-.vizel-drag-handle:not(.is-visible, [data-dragging="true"]) {
-  visibility: hidden;
-}
-/* Task lists: Vizel hangs the checkbox in the list's left padding, which is exactly where the drag
-   handle appears (left of the hovered block), covering it. Keep the checkbox in the text column
-   instead, like the start of any other block, so the handle sits to its left. (Nested items
-   then line up under their parent's text, as before) */
-.vizel-editor ul.vizel-task-list {
-  padding-inline-start: 0;
-}
-.vizel-editor .vizel-task-item > label {
-  margin-inline-start: 0;
-  justify-content: flex-start;
-  /* Exactly one text line tall (same line-height as Vizel's paragraphs), with the box centered
-     in it: Vizel's fixed 0.3rem top margin drifts off the text as font size changes */
-  line-height: 1.7;
-  height: 1lh;
-}
-.vizel-editor .vizel-task-item > label > input[type="checkbox"] {
-  margin-top: 0;
-}
-/* The tick: sized from the box and centered in it (Vizel places it with fixed pixel offsets) */
-.vizel-editor .vizel-task-item > label > input[type="checkbox"]:checked::after {
-  left: 50%;
-  top: 47%;
-  width: 34%;
-  height: 64%;
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-/* Tiptap's bubble menu sits in the layout while hidden (before its first show), and is wider
-   than a phone: take it out while hidden, and keep it within the screen when shown */
-.vizel-bubble-menu[style*="visibility: hidden"] {
-  display: none;
-}
-.vizel-bubble-menu {
-  /* Tiptap sets max-content only after positioning it the first time: measure the same width from the start */
-  width: max-content;
-  /* Narrower than the editor card (screen minus 2rem), which it's kept inside */
-  max-width: calc(100vw - 2.5rem);
-}
-.vizel-bubble-menu-toolbar {
-  flex-wrap: wrap;
 }
 
 /* Splitpanes default theme uses fixed light colors; follow DaisyUI instead */

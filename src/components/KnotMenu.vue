@@ -3,7 +3,7 @@ import CategoryPicker from "@/components/CategoryPicker.vue";
 import LabelPicker from "@/components/LabelPicker.vue";
 import TagEditor from "@/components/TagEditor.vue";
 import type { KnotMeta } from "@/lib/FMK/crypto";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 
 // The card's "more" menu: labels, category and tags right in the menu (like Keep's

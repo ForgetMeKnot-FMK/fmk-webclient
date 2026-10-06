@@ -2,7 +2,7 @@
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
 import { renderPreview } from "@/lib/markdownPreview";
 import type { KnotAttributesData } from "@/lib/FMK/crypto";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed } from "vue";
 
 // What a card shows: category, title, preview, tags and label chips. The parent's card-body

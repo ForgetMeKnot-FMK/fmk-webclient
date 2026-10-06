@@ -4,7 +4,7 @@ import { cardColorClass } from "@/lib/FMK/colors";
 import VirtualMasonry from "@/components/VirtualMasonry.vue";
 import { useMasonryColumns } from "@/lib/masonry";
 import { useKnotsStore, type KnotCardData } from "@/stores/knots";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { onMounted, ref, useTemplateRef } from "vue";
 
 // Deleted knots (GET /knot/trash), newest deletion first, shown like the index's cards (no pin

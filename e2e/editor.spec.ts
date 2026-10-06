@@ -92,7 +92,7 @@ test("7. spellcheck is off in code blocks", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("```js ");
   await page.keyboard.type("constt fooo = 1");
-  const blocks = page.locator(".vizel-code-block");
+  const blocks = editor(page).locator("pre");
   await expect(blocks).toHaveCount(1);
   await expect(blocks.first()).toHaveAttribute("spellcheck", "false");
 });
@@ -143,23 +143,6 @@ test("31. the formatting toolbar collapses: open on desktop, collapsed on phones
   await expect(undo).toHaveCount(0);
   await page.locator("[title='Show toolbar']").click();
   await expect(undo).toBeVisible();
-});
-
-test("35. the drag handle stays hidden until a block is hovered", async ({ page }) => {
-  await page.goto("/editor");
-  await expect(editor(page)).toBeVisible();
-  await page.mouse.move(5, 5); // away from the editor
-  const handle = page.locator(".vizel-drag-handle");
-  await expect(handle).toBeHidden(); // not parked at the top-left before the first hover
-
-  await editor(page).click();
-  await page.keyboard.type("First block");
-  await editor(page).locator("p").first().hover();
-  await expect(handle).toBeVisible();
-  const p = (await editor(page).locator("p").first().boundingBox())!;
-  const h = (await handle.boundingBox())!;
-  expect(Math.abs(h.y + h.height / 2 - (p.y + p.height / 2))).toBeLessThan(p.height); // beside the block
-  expect(h.x).toBeLessThan(p.x);
 });
 
 test.describe("40. plain editor keymap: per-device default, remembered once switched", () => {
@@ -218,25 +201,136 @@ test("41. the last editor used (rich / plain) is the one knots open in", async (
   await expect(page.getByRole("tab", { name: /^Rich/ })).toHaveClass(/tab-active/);
 });
 
-test("42. task lists: the drag handle sits left of the checkbox, which stays clickable", async ({ page }) => {
+test("42. task lists: the checkbox sits on the item's first line and stays clickable", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("[ ] first item\nsecond item");
-  const item = editor(page).locator("li.vizel-task-item").first();
+  const item = editor(page).locator("li[data-checked]").first();
   const checkbox = item.locator("input[type=checkbox]");
-  await item.hover();
-  const handle = page.locator(".vizel-drag-handle");
-  await expect(handle).toBeVisible();
-  const h = (await handle.boundingBox())!;
-  const c = (await checkbox.boundingBox())!;
-  expect(h.x + h.width).toBeLessThanOrEqual(c.x + 1); // beside it, not on top
   // Lined up with a paragraph's start, like any other block
+  const c = (await checkbox.boundingBox())!;
   const p = (await editor(page).locator("p").first().boundingBox())!;
   expect(Math.abs(c.x - p.x)).toBeLessThan(2);
-  // Vertically centered on the item's first text line
+  // On the same line as its text, not above it
   const line = (await item.locator("p").boundingBox())!;
-  const lineHeight = await item.locator("p").evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-  expect(Math.abs(c.y + c.height / 2 - (line.y + lineHeight / 2))).toBeLessThan(1.5);
+  expect(c.y + c.height / 2).toBeGreaterThan(line.y);
+  expect(c.y + c.height / 2).toBeLessThan(line.y + line.height);
 
   await checkbox.click();
   await expect(item).toHaveAttribute("data-checked", "true");
+});
+
+test("75. the table menu adds and deletes rows and columns, and the table saves as Markdown", async ({ page, api }) => {
+  await page.getByTitle("Insert table").click();
+  await page.getByRole("button", { name: "Insert 3 × 3 table" }).click();
+  const table = editor(page).locator("table");
+  await expect(table.locator("tr")).toHaveCount(3);
+  const menu = page.getByTitle("Add row below");
+  await expect(menu).toBeVisible(); // shown while the cursor is in a table
+  await menu.click();
+  await expect(table.locator("tr")).toHaveCount(4);
+  await page.getByTitle("Add column right").click();
+  await expect(table.locator("tr").first().locator("th")).toHaveCount(4);
+  await page.getByTitle("Delete column").click();
+  await expect(table.locator("tr").first().locator("th")).toHaveCount(3);
+  await page.getByTitle("Delete row").click();
+  await expect(table.locator("tr")).toHaveCount(3);
+
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.knots.size).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { editor: { getMarkdown(): string } }).editor.getMarkdown())).toMatch(/^\| .* \|\n\| -{3,} \|/m);
+
+  // Outside the table, the menu goes away
+  await editor(page).locator("p").first().click();
+  await expect(page.getByTitle("Add row below")).toBeHidden();
+});
+
+test("76. what is written is saved as written: Plain text exactly, and Rich keeps every feature", async ({ page, api }) => {
+  const written = [
+    "# Kept", "", "* star bullets", "", "**bold** ++under++ ==marked== $x^2$", "",
+    "- [x] done", "", "| A | B |", "|---|---|", "| 1 | 2 |", "", "$$", "E = mc^2", "$$",
+  ].join("\n");
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await page.getByRole("button", { name: "VS Code" }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(written);
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.knots.size).toBe(1);
+
+  // Saved exactly as typed (the rich editor would write "-" bullets), also after a mode switch
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await page.reload();
+  await expect.poll(() => cm(page).locator(".cm-line").allTextContents().then((l) => l.join("\n"))).toBe(written);
+
+  // An edit in Rich saves the editor's Markdown: every feature is still there
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await editor(page).locator("h1").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await page.keyboard.press("ControlOrMeta+s");
+  await page.waitForTimeout(500);
+  await page.reload();
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  const md = await cm(page).locator(".cm-line").allTextContents().then((l) => l.join("\n"));
+  for (const kept of ["# Kept!", "**bold**", "++under++", "==marked==", "$x^2$", "- [x] done", "| 1 ", "E = mc^2"])
+    expect(md).toContain(kept);
+});
+
+test("77. the Fold button toggles: a second click removes the section and keeps its text", async ({ page }) => {
+  const fold = page.getByTitle("Collapsible section");
+  await fold.click();
+  await page.keyboard.type("Summary");
+  await expect(editor(page).locator("[data-type=details]")).toHaveCount(1);
+  await expect(fold).toHaveClass(/btn-active/);
+  await fold.click();
+  await expect(editor(page).locator("[data-type=details]")).toHaveCount(0);
+  await expect(editor(page)).toContainText("Summary");
+  await expect(editor(page)).toContainText("world"); // the folded body is back too
+});
+
+test("78. a knot's title is the text of its first line, without any Markdown marks", async ({ page, api }) => {
+  const titleOf = (md: string) =>
+    page.evaluate((m) => (window as unknown as { FMK: { crypto: { titleOf(md: string): string } } }).FMK.crypto.titleOf(m), md);
+  const cases: [string, string][] = [
+    ["# Groceries\n\n- Eggs", "Groceries"],
+    ["> A quote first\nmore", "A quote first"],
+    ["- [ ] task first", "task first"],
+    ["**Big** *news* ==marked== ++under++ `code`", "Big news marked under code"],
+    ["[a link](https://example.com) text", "a link text"],
+    ["Math $x^2$, price $5 and $6", "Math x^2, price $5 and $6"],
+    ["```js\nconst a = 1;\n```\n\nAfter code", "After code"],
+    [":::details\n:::detailsSummary\nMore\n:::", "More"],
+    ["Title\nbody line", "Title"],
+  ];
+  for (const [md, title] of cases) expect(await titleOf(md)).toBe(title);
+
+  // The editor and the card show it
+  await editor(page).press("ControlOrMeta+a");
+  await page.keyboard.type("> Quoted title\n");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.locator(".card-title").first()).toHaveText("Quoted title");
+  await expect.poll(() => api.attrs.size).toBe(1);
+});
+
+test("79. the Table button offers sizes; rows include the heading, and the menu closes", async ({ page }) => {
+  const sizes = page.getByRole("button", { name: /^Insert \d × \d table$/ });
+  await page.getByTitle("Insert table").click();
+  expect(await sizes.evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")))).toEqual(
+    ["2 × 2", "3 × 3", "2 × 3", "3 × 2", "2 × 4", "3 × 4"].map((d) => `Insert ${d} table`),
+  );
+  await page.getByRole("button", { name: "Insert 2 × 4 table" }).click();
+  const table = editor(page).locator("table");
+  await expect(table.locator("tr")).toHaveCount(2); // the heading and one row
+  await expect(table.locator("th")).toHaveCount(4);
+  await expect(sizes.first()).toBeHidden(); // closed after picking
+
+  // A click elsewhere, or Escape, closes it too
+  await page.getByTitle("Insert table").click();
+  await expect(sizes.first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sizes.first()).toBeHidden();
+  await page.getByTitle("Insert table").click();
+  await page.mouse.click(1200, 650); // in the editor, away from the menu
+  await expect(sizes.first()).toBeHidden();
 });

@@ -47,3 +47,5 @@ playwright-report/
 .gitignore
 # Per-iteration working notes (kept local)
 /docs/iterations
+
+/docs/SWP.pdf

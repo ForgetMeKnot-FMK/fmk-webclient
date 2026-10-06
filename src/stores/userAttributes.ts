@@ -41,22 +41,26 @@ export const useUserAttributesStore = defineStore("userAttributes", () => {
     else if (full) clear();
   }
 
-  /*
-  Changes the user attributes and saves them. `change` edits the data in place.
-
-  1. Run `change` on a copy of the data, and send it. With no row yet, POST.
-     Otherwise PUT, with the revision the data came from.
-  2. If another device saved first, the server answers 409. A PUT's 409 has
-     the current row. A POST's 409 means a row exists now, so fetch it.
-  3. Take that row and go back to step 1. `change` runs again on the newer
-     data, so the changes of both devices are kept.
-  4. Give up after 3 tries.
-
-  Example: this device has revision 41 and adds the label "work". A phone
-  already saved revision 42 with the label "home". The PUT gets 409 with
-  revision 42. `change` adds "work" to it, and the next PUT works. Both labels
-  are kept.
-  */
+  /**
+   * Changes the user attributes and saves them. `change` edits the data in place.
+   *
+   * 1. Run `change` on a copy of the data, and send it. With no row yet, POST.
+   *    Otherwise PUT, with the revision the data came from.
+   * 2. If another device saved first, the server answers 409. A PUT's 409 has
+   *    the current row. A POST's 409 means a row exists now, so fetch it.
+   * 3. Take that row and go back to step 1. `change` runs again on the newer
+   *    data, so the changes of both devices are kept.
+   * 4. Give up after 3 tries.
+   *
+   * Example: this device has revision 41 and adds the label "work". A phone
+   * already saved revision 42 with the label "home". The PUT gets 409 with
+   * revision 42. `change` adds "work" to it, and the next PUT works. Both labels
+   * are kept.
+   *
+   * @param {(data: UserAttributesData) => void} change Edits the data in place
+   * @returns {Promise<void>} Resolves once the change is saved
+   * @throws {Error} After 3 conflicts in a row, or when a request fails
+   */
   async function update(change: (data: UserAttributesData) => void) {
     for (let tries = 0; tries < MAX_TRIES; tries++) {
       const next = JSON.parse(JSON.stringify(data.value)) as UserAttributesData;
@@ -66,15 +70,20 @@ export const useUserAttributesStore = defineStore("userAttributes", () => {
       try {
         const row =
           base === null
-            ? await api.post<UserAttributesRow>("/user/attr", body)
-            : await api.put<UserAttributesRow>("/user/attr", { ...body, revision: base });
+            ? await api.post<{ revision: number }>("/user/attr", body)
+            : await api.put<{ revision: number }>("/user/attr", { ...body, revision: base });
+        // The answer has only the revision: the data is what was sent
         data.value = next;
         revision.value = row.revision;
         useSyncStore().noteRevision(row.revision);
         return;
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 409) throw e;
-        applyRow(base === null ? await api.get<UserAttributesRow>("/user/attr") : (e.body as UserAttributesRow));
+        applyRow(
+          base === null
+            ? await api.get<UserAttributesRow>("/user/attr")
+            : (e.body as UserAttributesRow),
+        );
       }
     }
     throw new Error("Couldn't save the user attributes: other devices kept saving first");

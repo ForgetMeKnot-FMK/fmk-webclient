@@ -5,9 +5,22 @@ import type { RouteLocationNormalized, Router } from "vue-router";
 const direction = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
   to.name === "editor" ? "open" : from.name === "editor" ? "close" : "page";
 
-// Wrap every navigation in a View Transition. Elements sharing a
-// `view-transition-name` on both pages (knot card ↔ editor) morph into each other.
-// Browsers without support (or with reduced motion) just navigate normally.
+/**
+ * Runs every page change inside a View Transition. Elements with the same
+ * `view-transition-name` on both pages (a knot's card and the editor) morph
+ * into each other.
+ *
+ * 1. Before the new page resolves, start a transition, and mark its direction
+ *    on `<html data-vt>`: "open" (to the editor), "close" (from it) or "page".
+ * 2. The browser keeps the old page on screen until the new one has rendered
+ *    (after `afterEach` and a tick).
+ * 3. The mark is removed when the transition ends, unless a newer one started.
+ *
+ * Skipped without browser support, with reduced motion, and when only the
+ * params change (/editor to /editor/:id after a first save).
+ *
+ * @param {Router} router The app's router
+ */
 export function installViewTransitions(router: Router) {
   let finish: (() => void) | null = null;
   let current = 0;

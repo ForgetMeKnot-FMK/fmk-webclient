@@ -1,26 +1,16 @@
 <script setup lang="ts">
-import type { Editor } from "@vizel/core";
-// import type { Editor } from "@tiptap/core";
-import { getVizelMarkdown } from "@vizel/core";
-import { useVizelState } from "@vizel/vue";
+import type { Editor } from "@tiptap/vue-3";
 import { useClipboard } from "@vueuse/core";
-import { computed, ref, watchEffect } from "vue";
+import { computed, ref } from "vue";
 
-const props = defineProps<{ editor: Editor | null }>();
+const props = defineProps<{ editor: Editor | null | undefined }>();
 const showMarkdown = ref(false);
-const tick = useVizelState(() => props.editor);
 
-watchEffect(() => {
-  window.editor = props.editor as Editor;
-});
-
+// Updates with every change: the Vue editor's state is reactive
 const output = computed(() => {
-  // Hack to make the visualizer react to the editor's changes
-  // oxlint-disable-next-line no-unused-expressions
-  tick.value;
   const e = props.editor;
   if (!e) return "";
-  return showMarkdown.value ? getVizelMarkdown(e) : JSON.stringify(e.getJSON(), null, 2);
+  return showMarkdown.value ? e.getMarkdown() : JSON.stringify(e.getJSON(), null, 2);
 });
 
 const { copy, copied } = useClipboard({ source: output });

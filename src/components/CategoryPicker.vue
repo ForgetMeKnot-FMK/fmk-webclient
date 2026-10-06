@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTaxonomy } from "@/composables/useTaxonomy";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef } from "vue";
 
 // One category per knot, picked from the tree; "/" in a new name nests it ("Life / Garden")

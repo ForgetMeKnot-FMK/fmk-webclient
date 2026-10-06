@@ -6,6 +6,8 @@ test("log in", async ({ page }) => {
   await page.goto("/login");
   await page.fill("#username", TEST_USER.username);
   await page.fill("#password", TEST_USER.password);
+  // Remember me: the key goes in localStorage, which the saved state keeps (not sessionStorage)
+  await page.getByLabel("Remember me").check();
   await page.locator("form button[type=submit]").click();
 
   // Strict: a bounce to /login?redirect=/knots must not count as success

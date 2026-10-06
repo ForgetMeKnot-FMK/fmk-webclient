@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { clientMasterKey, expect, newKnot } from "./fixtures";
 import type { MockApi } from "./mock-api";
 
-export type Attrs = { title: string; color?: string; tags?: string[]; labels?: string[]; category?: string | null };
+export type Attrs = { title: string; color?: string; tags?: string[]; labels?: string[]; category?: string | null; preview?: string };
 
 // The user's labels and categories, as another device would have saved them
 export const REGISTRY = {

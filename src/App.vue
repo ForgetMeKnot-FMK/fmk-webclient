@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import ThemePicker from "@/components/ThemePicker.vue";
-import { Icon } from "@iconify/vue";
-import { useFullscreen, useTimeoutFn } from "@vueuse/core";
+import UserMenu from "@/components/UserMenu.vue";
+import { onUnauthorized } from "@/lib/FMK/api";
 import { useSessionStore } from "@/stores/session";
+import { Icon } from "@iconify/vue/offline";
+import { useFullscreen, useTimeoutFn } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useKnotsStore } from "./stores/knots";
-import { useSyncStore } from "./stores/sync";
-import { useUserAttributesStore } from "./stores/userAttributes";
+import { useOutboxStore } from "./stores/outbox";
 
 const homeRoute: string = "/home";
 
 const session = useSessionStore();
 const router = useRouter();
+const outbox = useOutboxStore();
 const route = useRoute();
 
 // Recomputed on login/logout
@@ -51,14 +52,16 @@ watch(
 // Close the phone menu (a focus-based dropdown) after picking an entry
 const closeMenu = () => (document.activeElement as HTMLElement | null)?.blur();
 
-function logout() {
-  session.logout(); // clears the session cookie and master key
-  // App.vue logout(): drop decrypted data from memory
-  useKnotsStore().clear();
-  useUserAttributesStore().clear();
-  useSyncStore().clear();
-  router.push("/login");
-}
+// The server rejected the session (it expired, or a new login on this browser replaced it).
+// Unlike logout, the data stays: the same user logging in again picks up where they left off,
+// and changes that couldn't be sent go out then (see LoginView)
+onUnauthorized((rejected) => {
+  if (!session.expire(rejected)) return;
+  // Before the first navigation is done, the router is still at its start ("/"): use the address
+  const current = router.currentRoute.value;
+  const redirect = current.matched.length ? current.fullPath : location.pathname + location.search;
+  router.replace({ path: "/login", query: { redirect, expired: "1" } });
+});
 </script>
 
 <template>
@@ -69,63 +72,82 @@ function logout() {
         <label
           v-if="route.path === '/knots'"
           for="knots-drawer"
-          class="btn btn-ghost btn-square lg:hidden"
+          class="btn btn-ghost btn-square lg:hidden text-soft"
           title="Filters"
         >
           <Icon icon="lucide:panel-left-open" />
         </label>
         <RouterLink :to="homeRoute">
-          <span class="logo text-2xl max-[380px]:text-lg sm:text-3xl px-2 max-[380px]:px-1" aria-label="ForgetMeKnot">
+          <span
+            class="logo text-2xl max-[380px]:text-lg sm:text-3xl px-2 max-[380px]:px-1"
+            aria-label="ForgetMeKnot"
+          >
             <!-- Lowercase parts shrink to no width (clipped sideways only: descenders stay) -->
             <span
               v-for="(part, i) in LOGO"
               :key="i"
-              class="inline-block overflow-x-clip transition-all duration-700 ease-in-out motion-reduce:transition-none"
-              :class="i % 2 && logoShort ? 'max-w-0 opacity-0' : 'max-w-[5em]'"
+              class="inline-block transition-all duration-700 ease-in-out motion-reduce:transition-none"
+              :class="
+                LOGO_FOLDS
+                  ? i % 2 && logoShort
+                    ? 'max-w-0 opacity-0'
+                    : 'overflow-x-clip max-w-[5em]'
+                  : ''
+              "
               >{{ part }}</span
             >
           </span>
         </RouterLink>
       </div>
       <div class="flex-none flex items-center gap-2">
+        <!-- Offline: changes wait on this device (stores/outbox.ts) -->
+        <span
+          v-if="session.isLoggedIn && !outbox.online"
+          class="badge badge-warning gap-1"
+          title="Offline. Changes will sync."
+          data-offline
+        >
+          <Icon icon="lucide:cloud-off" />
+          <span class="max-sm:hidden">Offline. Changes will sync.</span>
+        </span>
         <nav class="hidden sm:flex gap-1">
           <RouterLink
             v-for="l in links"
             :key="l.to"
             :to="l.to"
-            class="btn btn-ghost btn-sm"
+            class="btn btn-ghost btn-sm not-[.btn-disabled]:text-soft"
             exact-active-class="btn-disabled"
           >
             {{ l.label }}
           </RouterLink>
-          <button v-if="session.isLoggedIn" class="btn btn-ghost btn-sm" @click="logout">
-            Logout
-          </button>
         </nav>
-        <div class="dropdown dropdown-end sm:hidden">
-          <div tabindex="0" role="button" class="btn btn-ghost btn-sm btn-square" title="Menu">
+        <!-- Phones, logged out: the links in a menu (logged in, they are in the avatar menu) -->
+        <div v-if="!session.isLoggedIn" class="dropdown dropdown-end sm:hidden">
+          <div tabindex="0" role="button" class="btn btn-ghost btn-sm btn-square text-soft" title="Menu">
             <Icon icon="lucide:menu" />
           </div>
-          <ul tabindex="0" class="menu dropdown-content bg-base-100 rounded-box z-30 w-40 p-2 shadow-md">
+          <ul
+            tabindex="0"
+            class="menu dropdown-content bg-base-100 rounded-box z-30 w-40 p-2 shadow-md"
+          >
             <li v-for="l in links" :key="l.to">
               <RouterLink :to="l.to" exact-active-class="menu-active" @click="closeMenu">
                 {{ l.label }}
               </RouterLink>
             </li>
-            <li v-if="session.isLoggedIn">
-              <button @click="closeMenu(), logout()">Logout</button>
-            </li>
           </ul>
         </div>
         <button
           v-if="canFullscreen"
-          class="btn btn-ghost btn-sm btn-square"
+          class="btn btn-ghost btn-sm btn-square text-soft"
           :title="isFullscreen ? 'Exit full screen' : 'Full screen'"
           @click="toggleFullscreen()"
         >
           <Icon :icon="isFullscreen ? 'lucide:minimize' : 'lucide:maximize'" />
         </button>
         <ThemePicker />
+        <!-- Settings and logout (UserMenu) -->
+        <UserMenu v-if="session.isLoggedIn" :links="links" />
       </div>
     </div>
     <main class="flex-1 min-h-0">

@@ -4,6 +4,9 @@ import type {
   FMKNewUserEncryptionDataRaw,
 } from "@/types/globals";
 import sodium from "libsodium-wrappers-sumo";
+import MarkdownIt from "markdown-it";
+import type Token from "markdown-it/lib/token.mjs";
+import { pwhash } from "./kdf";
 
 /**
  * Encoding
@@ -36,7 +39,30 @@ const b64dec_urlsafe = (encodedString: string) => {
  *
  *                    (1) `authHash` (2) `kdf_salt` (3) `encrypted_master_key` and (4) `encrypted_master_key_iv`
  */
-const generateUserEncryptionData = (password: string): FMKNewUserEncryptionDataEncoded => {
+const generateUserEncryptionData = async (
+  password: string,
+): Promise<FMKNewUserEncryptionDataEncoded> => {
+  // Secrets made here, wiped once the encoded data is ready (see `wipe`)
+  const secrets: Uint8Array[] = [];
+  try {
+    return await makeUserEncryptionData(password, secrets);
+  } finally {
+    wipe(...secrets);
+  }
+};
+
+/**
+ * The steps of `generateUserEncryptionData`. Every secret it makes is pushed to
+ * `secrets`, so the caller can wipe them, also when a step fails.
+ *
+ * @param {string} password Plaintext password, from user input
+ * @param {Uint8Array[]} secrets Collects the secrets to wipe afterwards
+ * @returns {Promise<FMKNewUserEncryptionDataEncoded>} The encoded data for `/register`
+ */
+const makeUserEncryptionData = async (
+  password: string,
+  secrets: Uint8Array[],
+): Promise<FMKNewUserEncryptionDataEncoded> => {
   /**
    * Step 1: Gather params and generate salt
    */
@@ -55,7 +81,7 @@ const generateUserEncryptionData = (password: string): FMKNewUserEncryptionDataE
   /**
    * Step 2: Generate the master secret
    */
-  const masterSecret = sodium.crypto_pwhash(
+  const masterSecret = await pwhash(
     masterSecretLength,
     PASSWORD,
     kdf_salt,
@@ -63,6 +89,7 @@ const generateUserEncryptionData = (password: string): FMKNewUserEncryptionDataE
     kdf_mem_kib,
     kdf_algo,
   );
+  secrets.push(masterSecret);
 
   /**
    * Step 3: Make the split role-specific keys (enc, auth)
@@ -74,11 +101,14 @@ const generateUserEncryptionData = (password: string): FMKNewUserEncryptionDataE
     masterSecret,
   );
   const authKey = sodium.crypto_kdf_derive_from_key(authKeyLength, 2, "fmk_auth", masterSecret);
+  secrets.push(stretchedKEK, authKey);
 
   /**
-   * Step 4: Generate the master key (not derived from anything else)
+   * Step 4: Generate the master key (not derived from anything else). It is not kept: the user
+   * logs in after registering, which unwraps it again
    */
   const masterKey = sodium.randombytes_buf(masterKeyLength);
+  secrets.push(masterKey);
 
   /**
    * Step 5: Wrap the master key for storage
@@ -103,6 +133,7 @@ const generateUserEncryptionData = (password: string): FMKNewUserEncryptionDataE
    * Step 7: Generate asymmetric keypair (X25519)
    */
   const { publicKey: pub_key_x25519, privateKey: priv_key_x25519 } = sodium.crypto_box_keypair(); // both 32 bytes
+  secrets.push(priv_key_x25519);
 
   // TODO: send pub_key_x25519 to server; wrap priv_key_x25519 under masterKey (next step, later)
 
@@ -152,19 +183,19 @@ const generateUserEncryptionData = (password: string): FMKNewUserEncryptionDataE
  * @param {Number} kdf_mem_kib Memory limit for KDF in KB (e.g. `sodium.crypto_pwhash_MEMLIMIT_MODERATE`)
  * @param {Number} kdf_algo Algorithm to use (enum value, e.g. `sodium.crypto_pwhash_ALG_ARGON2ID13`)
  *
- * @returns {Uint8Array} The client-side master secret
+ * @returns {Promise<Uint8Array>} The client-side master secret (Argon2 runs in a worker, see kdf.ts)
  */
-const generateMasterSecret = (
+const generateMasterSecret = async (
   password: string,
   kdf_salt: Uint8Array,
   kdf_iterations: number,
   kdf_mem_kib: number,
   kdf_algo: number,
-): Uint8Array => {
+): Promise<Uint8Array> => {
   // Key length in bytes
   const masterSecretLength = 32;
 
-  const masterSecret = sodium.crypto_pwhash(
+  const masterSecret = await pwhash(
     masterSecretLength,
     password,
     kdf_salt,
@@ -188,10 +219,28 @@ const generateAuthHash = (masterSecret: Uint8Array): Uint8Array => {
   const authKeyLength = 32;
 
   const authKey = sodium.crypto_kdf_derive_from_key(authKeyLength, 2, "fmk_auth", masterSecret);
+  try {
+    return sodium.crypto_hash_sha256(authKey);
+  } finally {
+    wipe(authKey);
+  }
+};
 
-  const authHash = sodium.crypto_hash_sha256(authKey);
-
-  return authHash;
+/**
+ * Overwrites secrets with zeros once they are no longer needed
+ * (`sodium.memzero`): the master secret, the key-encryption key, the auth key
+ * and the private key, during login and registration.
+ *
+ * This narrows the time a secret sits in memory. It can't remove every copy:
+ * JavaScript may keep copies the app can't reach, and strings (like the
+ * password) can't be overwritten at all.
+ *
+ * Example: after `wipe(key)`, `key` holds only zeros.
+ *
+ * @param {...(Uint8Array | null | undefined)} secrets The secrets to wipe (empty ones are skipped)
+ */
+const wipe = (...secrets: (Uint8Array | null | undefined)[]) => {
+  for (const s of secrets) if (s) sodium.memzero(s);
 };
 
 /**
@@ -269,7 +318,13 @@ const DEFAULT_META: KnotMeta = {
   category: null,
 };
 
-// Only the KnotMeta fields of a card or attributes object (copies the arrays)
+/**
+ * Copies only the KnotMeta fields of a card or an attributes object. The arrays
+ * are copied too, so changing the copy never changes the card.
+ *
+ * @param {KnotMeta} m A card, an attributes object, or a KnotMeta
+ * @returns {KnotMeta} A new KnotMeta
+ */
 const metaOf = (m: KnotMeta): KnotMeta => ({
   color: m.color,
   pinned: m.pinned,
@@ -280,9 +335,67 @@ const metaOf = (m: KnotMeta): KnotMeta => ({
 });
 
 const lines = (md: string) => md.split("\n").filter((l) => l.trim());
-// Title = first non-empty line, without heading markers
-const titleOf = (md: string) => (lines(md)[0] ?? "").replace(/^#+\s*/, "").slice(0, 200);
-// Preview = the text after the title, for list cards
+
+// Only parses (for titles): standard Markdown, raw HTML kept as text
+const markdownParser = new MarkdownIt({ html: false });
+
+// The text of an inline token: its words without any markers (an image gives its alt text).
+// Line breaks stay "\n"
+const inlineText = (t: Token): string =>
+  (t.children ?? [])
+    .map((c) =>
+      c.type === "softbreak" || c.type === "hardbreak" ? "\n" : c.children ? inlineText(c) : c.content,
+    )
+    .join("");
+
+// Syntax the rich editor adds that markdown-it doesn't know: `:::name {attrs} :::` block lines,
+// a task's `[ ]`, `==highlight==`, `++underline++` and `$math$` (no space inside the `$`s, so
+// "$5 and $6" stays)
+const stripCustom = (text: string) =>
+  text
+    .replace(/:::\w*(?:\s*\{[^}]*\})?(?:\s*:::)?/g, " ")
+    .replace(/^\s*\[[ xX]\]\s+/, "")
+    .replace(/(==|\+\+)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/\$(?=\S)([^$\n]+?)(?<=\S)\$(?!\d)/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * The title of a knot: the text of its first block that has any, with every
+ * Markdown marker taken out, at most 200 characters.
+ *
+ * 1. Parse the Markdown (markdown-it). Headings, quotes, list items, table
+ *    cells and paragraphs each have their text in an inline token. Code
+ *    blocks have none, so they are skipped.
+ * 2. Go through each inline token's text line by line: emphasis, links and
+ *    code marks are already gone.
+ * 3. Take out the rich editor's own syntax (see `stripCustom`). The first
+ *    line with text left is the title, so a `:::details` line is skipped.
+ *
+ * Example: "> **Big** ==news==\n\nmore" gives "Big news".
+ *
+ * @param {string} md The knot's Markdown
+ * @returns {string} The title ("" for an empty knot)
+ */
+const titleOf = (md: string) => {
+  for (const t of markdownParser.parse(md, {})) {
+    if (t.type !== "inline") continue;
+    for (const line of inlineText(t).split("\n")) {
+      const text = stripCustom(line);
+      if (text) return text.slice(0, 200);
+    }
+  }
+  return "";
+};
+/**
+ * The preview on a knot's card: the non-empty lines after the title, at most
+ * 300 characters.
+ *
+ * Example: "# Groceries\n\n- Eggs\n- Milk" gives "- Eggs\n- Milk".
+ *
+ * @param {string} md The knot's Markdown
+ * @returns {string} The preview
+ */
 const previewOf = (md: string) =>
   lines(md)
     .slice(1)
@@ -290,21 +403,52 @@ const previewOf = (md: string) =>
     .replace(/^#+\s*/, "")
     .slice(0, 300);
 
-// XChaCha20-Poly1305 with a random nonce; `ad` binds the ciphertext to its field
+/**
+ * Encrypts with XChaCha20-Poly1305 and a new random nonce.
+ *
+ * `ad` names the field the data belongs to (for example "content" or
+ * "knot_key"). It is not stored, but `open` needs the same one, so data can't be
+ * moved to another field without being noticed.
+ *
+ * @param {string | Uint8Array} plain The data to encrypt
+ * @param {Uint8Array} key A 32-byte key (the master key or a knot key)
+ * @param {string} ad The field's name
+ * @returns {{ data: string, iv: string }} The ciphertext and the nonce, as base64
+ */
 const seal = (plain: string | Uint8Array, key: Uint8Array, ad: string) => {
   const nonce = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
   const data = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, ad, null, nonce, key);
   return { data: b64enc(data), iv: b64enc(nonce) };
 };
 
-// Inverse of seal(); throws if the key, nonce, or `ad` don't match
+/**
+ * Decrypts what `seal` made.
+ *
+ * @param {string} data The ciphertext, as base64
+ * @param {string} iv The nonce, as base64
+ * @param {Uint8Array} key The key it was sealed with
+ * @param {string} ad The field's name it was sealed with
+ * @returns {Uint8Array} The plain data
+ * @throws {Error} If the key, the nonce or `ad` don't match, or the data was changed
+ */
 const open = (data: string, iv: string, key: Uint8Array, ad: string) => {
   return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, b64dec(data), ad, b64dec(iv), key);
 };
 
-// Older rows have `pinOrder` (pinned only) and no `order`: those keep their position, as the
-// last-edited time (how unsorted knots were ordered); the next attributes save stores it.
-// Rows from before tags, labels and categories get empty ones
+/**
+ * Decrypts a knot's attributes row, and fills in what older rows lack.
+ *
+ * 1. Decrypt `data` with the master key.
+ * 2. Rows from before tags, labels and categories get empty ones.
+ * 3. Older rows have `pinOrder` (pinned knots only) and no `order`. They get
+ *    `order = pinOrder`, or the last-edited time, which is how they were sorted.
+ *    The next save of their attributes stores `order`.
+ *
+ * @param {KnotAttributesRow} row The row from the server
+ * @param {Uint8Array} masterKey The user's master key
+ * @returns {KnotAttributesData} The attributes, with every field set
+ * @throws {Error} If the row can't be decrypted
+ */
 const decryptAttributes = (row: KnotAttributesRow, masterKey: Uint8Array): KnotAttributesData => {
   const { pinOrder, ...data } = JSON.parse(
     sodium.to_string(open(row.data, row.data_iv, masterKey, "knot_attributes")),
@@ -321,6 +465,14 @@ const decryptAttributes = (row: KnotAttributesRow, masterKey: Uint8Array): KnotA
   };
 };
 
+/**
+ * Decrypts a knot's own key, which is stored sealed under the master key.
+ *
+ * @param {{ wrapped_knot_key: string, wrapped_knot_key_iv: string }} knot The knot from the server
+ * @param {Uint8Array} masterKey The user's master key
+ * @returns {Uint8Array} The knot key
+ * @throws {Error} If it can't be decrypted
+ */
 const unwrapKnotKey = (
   knot: { wrapped_knot_key: string; wrapped_knot_key_iv: string },
   masterKey: Uint8Array,
@@ -328,6 +480,14 @@ const unwrapKnotKey = (
   return open(knot.wrapped_knot_key, knot.wrapped_knot_key_iv, masterKey, "knot_key");
 };
 
+/**
+ * Decrypts a knot's Markdown with its knot key.
+ *
+ * @param {{ encrypted_content: string, encrypted_content_iv: string }} knot The knot from the server
+ * @param {Uint8Array} knotKey The knot's key (see `unwrapKnotKey`)
+ * @returns {string} The Markdown
+ * @throws {Error} If it can't be decrypted
+ */
 const decryptContent = (
   knot: { encrypted_content: string; encrypted_content_iv: string },
   knotKey: Uint8Array,
@@ -341,7 +501,7 @@ const decryptContent = (
  * User attributes
  */
 
-// Labels and categories of the user's knots (no UI yet). Knots point to them by id
+// Labels and categories of the user's knots. Knots point to them by id
 type KnotLabel = { name: string; color: string | null };
 type KnotCategory = { name: string; parentId: string | null; order: number };
 
@@ -366,8 +526,19 @@ type UserAttributesRow = {
 
 const emptyUserAttributes = (): UserAttributesData => ({ knots: { labels: {}, categories: {} } });
 
-// Missing fields (from an older client) get their empty defaults
-const decryptUserAttributes = (row: UserAttributesRow, masterKey: Uint8Array): UserAttributesData => {
+/**
+ * Decrypts the user attributes row. Fields that an older client didn't write
+ * get their empty defaults.
+ *
+ * @param {UserAttributesRow} row The row from the server
+ * @param {Uint8Array} masterKey The user's master key
+ * @returns {UserAttributesData} The user attributes
+ * @throws {Error} If the row can't be decrypted
+ */
+const decryptUserAttributes = (
+  row: UserAttributesRow,
+  masterKey: Uint8Array,
+): UserAttributesData => {
   const data = JSON.parse(
     sodium.to_string(open(row.data, row.data_iv, masterKey, "user_attributes")),
   ) as Partial<UserAttributesData>;
@@ -375,6 +546,13 @@ const decryptUserAttributes = (row: UserAttributesRow, masterKey: Uint8Array): U
   return { ...data, knots: { ...empty.knots, ...data.knots } };
 };
 
+/**
+ * Encrypts the user attributes for `POST` / `PUT /user/attr`.
+ *
+ * @param {UserAttributesData} data The user attributes
+ * @param {Uint8Array} masterKey The user's master key
+ * @returns {{ data: string, data_iv: string }} The request body
+ */
 const encryptUserAttributes = (data: UserAttributesData, masterKey: Uint8Array) => {
   const { data: encrypted, iv } = seal(JSON.stringify(data), masterKey, "user_attributes");
   return { data: encrypted, data_iv: iv };
@@ -411,4 +589,5 @@ export {
   seal,
   titleOf,
   unwrapKnotKey,
+  wipe,
 };

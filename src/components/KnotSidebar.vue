@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import CategoryTree from "@/components/CategoryTree.vue";
 import { useTaxonomy } from "@/composables/useTaxonomy";
-import { Icon } from "@iconify/vue";
+import { Icon } from "@iconify/vue/offline";
 import { useRoute, type LocationQueryRaw } from "vue-router";
 
 // The index's sidebar: the `drawer-side` of a DaisyUI drawer whose toggle has the id `drawer`

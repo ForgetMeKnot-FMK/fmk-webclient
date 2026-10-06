@@ -1,6 +1,6 @@
 # E2E tests (Playwright)
 
-Runs the 21 browser tests against `bun run dev`, with an in-memory mock of the Go API
+Runs the browser tests against `bun run dev`, with an in-memory mock of the Go API
 (`mock-api.ts`). No backend or database is needed.
 
 ## Setup (once)
@@ -18,7 +18,7 @@ Add to `package.json` scripts:
 
 Add to `.gitignore`:
 
-```
+```gitignore
 e2e/.auth/
 test-results/
 playwright-report/
@@ -36,12 +36,13 @@ bun run test:e2e --ui            # interactive runner
 
 ## How it works
 
-- `auth.setup.ts` logs in once through the real login form (`FMK.auth.login` against the
-  mock), then saves the cookie + `masterKey` for every other test.
+- `auth.setup.ts` logs in once through the real login form (`FMK.auth.login`
+  against the mock), then saves the cookie + `masterKey` for every other test.
 - Each test gets a fresh, empty mock backend; `api.calls` records every request.
 - Tests 9 and 20 are slow by design (they wait out the real autosave timings).
 
 ## Assumptions about the app
 
 - The master key is stored in localStorage under `masterKey`.
-- Icon buttons keep their `title` attributes (`Pin`, `Unpin`, `Color`, `Close`, `Delete`).
+- Icon buttons keep their `title` attributes (`Pin`, `Unpin`, `Color`,
+  `Close`, `Delete`, and the table menu's).
