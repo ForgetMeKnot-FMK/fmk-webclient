@@ -2,9 +2,9 @@ import { useLocalStorage, useMediaQuery } from "@vueuse/core";
 import { defineStore } from "pinia";
 import { computed } from "vue";
 
-// User preferences, kept per device in localStorage (not synced: user_attributes holds only
-// knot data). A preference the user never set is not stored: its default then follows the
-// device, instead of freezing whatever the default was on first visit.
+// User preferences, kept per device in localStorage (not synced, unlike the user attributes:
+// labels, categories and the theme). A preference the user never set is not stored: its default
+// then follows the device, instead of freezing whatever the default was on first visit.
 
 // Read "true"/"false"; anything else (absent, malformed) means "not set"
 const booleanOrUnset = {
@@ -35,5 +35,40 @@ export const useSettingsStore = defineStore("settings", () => {
     writeDefaults: false,
   });
 
-  return { plainEditorVim, preferredEditor };
+  // --- Plain editor: line numbers (and the fold markers) in a gutter on the left ---
+  const plainEditorLineNumbers = useLocalStorage<boolean>("plainEditorLineNumbers", true, {
+    // Anything else stored (malformed) falls back to the default
+    serializer: { read: (v) => v !== "false", write: String },
+    writeDefaults: false,
+  });
+
+  // --- Checklists: knots whose "N checked items" fold is closed, by knot id ---
+  const checkedFolded = useLocalStorage<Record<string, boolean>>("checkedFolded", {}, {
+    writeDefaults: false,
+  });
+  const isFolded = (knotId: string) => !!checkedFolded.value[knotId];
+  function toggleFolded(knotId: string) {
+    const next = { ...checkedFolded.value };
+    if (next[knotId]) delete next[knotId];
+    else next[knotId] = true;
+    checkedFolded.value = next;
+  }
+
+  // A knot got its id (a new knot's first save, or a local id swapped for the server's)
+  function moveFolded(from: string, to: string) {
+    if (!checkedFolded.value[from]) return;
+    const next = { ...checkedFolded.value, [to]: true };
+    delete next[from];
+    checkedFolded.value = next;
+  }
+
+  return {
+    plainEditorVim,
+    preferredEditor,
+    plainEditorLineNumbers,
+    checkedFolded,
+    isFolded,
+    toggleFolded,
+    moveFolded,
+  };
 });

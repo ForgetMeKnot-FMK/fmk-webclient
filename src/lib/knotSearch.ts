@@ -1,11 +1,23 @@
 import type { KnotAttributesData } from "@/lib/FMK/crypto";
 import MiniSearch from "minisearch";
 
-// The index's search: text, plus an optional category (with its subcategories) and label
-export type KnotSearch = { text: string; category: string | null; label: string | null };
+// The index's search: text, plus an optional category (with its subcategories) and label, and
+// whether archived knots are left out (the default), included, or the only ones
+export type ArchiveFilter = "exclude" | "include" | "only";
+export type KnotSearch = {
+  text: string;
+  category: string | null;
+  label: string | null;
+  archive: ArchiveFilter;
+};
 type SearchableKnot = KnotAttributesData & { id: string };
 
-export const emptySearch = (): KnotSearch => ({ text: "", category: null, label: null });
+export const emptySearch = (): KnotSearch => ({
+  text: "",
+  category: null,
+  label: null,
+  archive: "exclude",
+});
 
 /**
  * Builds the word index the search uses (MiniSearch) over each knot's title,
@@ -40,6 +52,8 @@ export function buildSearchIndex(knots: SearchableKnot[]) {
  * 3. With a category, the knot must be in it or in a category under it
  *    (`categoryIds`: the category and its subcategories).
  * 4. With a label, the knot must have it.
+ * 5. Archived knots are left out, unless `archive` includes them ("include")
+ *    or asks for only them ("only").
  *
  * Example: "#rec dal" matches a knot tagged "Recipe" whose title is "Dal".
  *
@@ -60,6 +74,8 @@ export function searchMatcher(
   const plain = words.filter((w) => !w.startsWith("#"));
   const hits = plain.length ? new Set(index.search(plain.join(" ")).map((r) => r.id)) : null;
   return (k: SearchableKnot) => {
+    if (search.archive === "exclude" ? k.archived : search.archive === "only" && !k.archived)
+      return false;
     if (search.category && !(k.category && categoryIds.includes(k.category))) return false;
     if (search.label && !k.labels.includes(search.label)) return false;
     if (!tags.every((t) => k.tags.some((kt) => kt.toLowerCase().startsWith(t)))) return false;

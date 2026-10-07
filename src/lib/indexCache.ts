@@ -61,6 +61,37 @@ export async function loadIndexCache(): Promise<CachedIndex | null> {
 }
 
 /**
+ * Reads only the kept user attributes row (labels, categories, theme), without
+ * the knot rows. Used at start, so the theme applies on any page, before the
+ * first sync.
+ *
+ * @returns {Promise<UserAttributesRow | null>} The row, or null when none is kept (or storage
+ *   fails)
+ */
+export async function loadCachedUserAttributes(): Promise<UserAttributesRow | null> {
+  try {
+    return ((await db.meta.get("userAttributes"))?.value ?? null) as UserAttributesRow | null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Replaces the kept user attributes row, after this device saved a new one, so
+ * a restart shows it before the next sync.
+ *
+ * @param {UserAttributesRow} row The row as the server now has it
+ * @returns {Promise<void>} Resolves when done (storage errors are ignored)
+ */
+export async function saveCachedUserAttributes(row: UserAttributesRow) {
+  try {
+    await db.meta.put({ key: "userAttributes", value: row });
+  } catch {
+    // Not kept: the next sync brings it
+  }
+}
+
+/**
  * Applies a GET /sync answer to the kept copy, in one transaction.
  *
  * 1. A full answer (`since=0`) has every row, so the old rows go first.

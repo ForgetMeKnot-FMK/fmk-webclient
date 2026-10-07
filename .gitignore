@@ -42,6 +42,8 @@ __screenshots__/
 
 # Tests
 e2e/.auth/
+# Placeholder images for the e2e tests (made by e2e/test-images.ts)
+e2e/.images/
 test-results/
 playwright-report/
 .gitignore

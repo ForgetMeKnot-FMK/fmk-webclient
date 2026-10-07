@@ -69,6 +69,10 @@ export class MockApi {
   writesFail = false; // knot and attribute writes answer 400 (refused: they don't wait in the outbox)
   rejected = new Set<string>(); // Bearer headers answered with 401, like an expired or replaced session
   writeDelayMs = 0; // simulate slow writes (POST/PUT/DELETE): stored and answered after the delay
+  // Blobs (images), as the server keeps them: encrypted bytes and their wrapped key
+  blobs = new Map<string, { data: Buffer; wrapped_key: string; wrapped_key_iv: string; sha256: string; tag: string | null }>();
+  knotBlobs = new Map<string, string[]>(); // knot id → the blob ids its last write listed
+  quota = { knot_count: 101, knot_bytes: 25 * 1024 * 1024 }; // per knot (100 images and a cover)
   private nextId = 1;
   private auth!: ReturnType<typeof makeLoginResponses>;
 
@@ -95,6 +99,33 @@ export class MockApi {
     return JSON.parse(sodium.to_string(plain));
   }
 
+  // Like the server: a knot write that adds blobs beyond the per-knot quota is refused
+  overQuota(knotId: string, ids: unknown) {
+    if (!Array.isArray(ids)) return false;
+    const before = this.knotBlobs.get(knotId) ?? [];
+    if (ids.every((id) => before.includes(id))) return false;
+    const size = ids.reduce((n, id) => n + (this.blobs.get(id)?.data.length ?? 0), 0);
+    return ids.length > this.quota.knot_count || size > this.quota.knot_bytes;
+  }
+
+  // A blob's details, as GET /blob/:id/key answers
+  blobInfo(id: string) {
+    const b = this.blobs.get(id)!;
+    return { id, wrapped_key: b.wrapped_key, wrapped_key_iv: b.wrapped_key_iv, size: b.data.length };
+  }
+
+  // A blob's plain bytes (with the client's master key, see `masterKey`)
+  openBlob(id: string): Buffer {
+    const b = this.blobs.get(id)!;
+    const dec = (s: string) => sodium.from_base64(s, sodium.base64_variants.ORIGINAL);
+    const key = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, dec(b.wrapped_key), "blob_key", dec(b.wrapped_key_iv), this.masterKey!);
+    const state = sodium.crypto_secretstream_xchacha20poly1305_init_pull(b.data.subarray(0, 24), key);
+    const parts: Uint8Array[] = [];
+    for (let at = 24; at < b.data.length; at += 65536 + 17)
+      parts.push(sodium.crypto_secretstream_xchacha20poly1305_pull(state, b.data.subarray(at, at + 65536 + 17), null).message);
+    return Buffer.concat(parts);
+  }
+
   // TEST_USER with the KDF settings real accounts use (for timing login)
   useRealKdf() {
     this.auth = makeLoginResponses(true);
@@ -118,7 +149,9 @@ export class MockApi {
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     if (this.offline) return route.abort("internetdisconnected");
     const path = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, "");
-    const body = (req.postDataJSON() as Json | null) ?? null;
+    // Blob uploads are raw bytes, not JSON
+    const raw = req.headers()["content-type"] === "application/octet-stream" ? req.postDataBuffer() : null;
+    const body = raw ? null : ((req.postDataJSON() as Json | null) ?? null);
     this.calls.push({ method: req.method(), path, body, auth: req.headers()["authorization"] ?? null });
     const json = (data: unknown, status = 200) => route.fulfill({ status, json: data, headers: CORS });
     const now = new Date().toISOString();
@@ -153,8 +186,36 @@ export class MockApi {
       return route.fulfill({ status: 204, headers: CORS });
     }
     if (key === "POST /register") return this.registerFails ? json({ message: "taken" }, 500) : json({ id: "u1" }, 201);
+    // Blobs: like the server (see fmk-api handler_blob.go)
+    if (key === "GET /blob/quota") return json(this.quota);
+    if (path === "/blob" && req.method() === "GET") {
+      const tag = new URL(req.url()).searchParams.get("tag");
+      const hit = [...this.blobs].find(([, b]) => b.tag && b.tag === tag);
+      return hit ? json(this.blobInfo(hit[0])) : json({ message: "Blob not found" }, 404);
+    }
+    const blob = path.match(/^\/blob\/([^/]+)(\/key)?$/);
+    if (blob) {
+      const [, id, isKey] = blob;
+      const h = req.headers();
+      if (req.method() === "PUT") {
+        const sha = sodium.to_base64(sodium.crypto_hash_sha256(raw!), sodium.base64_variants.ORIGINAL);
+        if (sha !== h["x-blob-sha256"]) return json({ message: "X-Blob-Sha256 doesn't match the body" }, 400);
+        if (this.blobs.has(id!)) return json(this.blobInfo(id!), 200); // a retry
+        const tag = h["x-blob-tag"] || null;
+        const same = tag && [...this.blobs].find(([, b]) => b.tag === tag);
+        if (same) return json(this.blobInfo(same[0]), 409);
+        this.blobs.set(id!, { data: raw!, wrapped_key: h["x-blob-key"]!, wrapped_key_iv: h["x-blob-key-iv"]!, sha256: sha, tag });
+        return json(this.blobInfo(id!), 201);
+      }
+      if (!this.blobs.has(id!)) return json({ message: "Blob not found" }, 404);
+      if (isKey) return json(this.blobInfo(id!));
+      return route.fulfill({ status: 200, body: this.blobs.get(id!)!.data, contentType: "application/octet-stream", headers: CORS });
+    }
+
     if (key === "POST /knot") {
       const id = `k${this.nextId++}`;
+      if (this.overQuota(id, body!.blob_ids)) return json({ message: "The knot's images are over its quota", quota: this.quota }, 413);
+      if (Array.isArray(body!.blob_ids)) this.knotBlobs.set(id, body!.blob_ids as string[]);
       this.knots.set(id, { ...body, id, key_version: 1, revision: ++this.revision, created_at: now, updated_at: now });
       return json(knotWritten(this.knots.get(id)!), 201);
     }
@@ -234,6 +295,11 @@ export class MockApi {
         this.deleted.set(id, ++this.revision);
         return json({ revision: this.revision });
       }
+      // Like the server: an update based on an old revision gets 409 and the current knot
+      if (typeof body!.revision === "number" && body!.revision !== this.knots.get(id)!.revision)
+        return json(this.knots.get(id), 409);
+      if (this.overQuota(id, body!.blob_ids)) return json({ message: "The knot's images are over its quota", quota: this.quota }, 413);
+      if (Array.isArray(body!.blob_ids)) this.knotBlobs.set(id, body!.blob_ids as string[]);
       this.knots.set(id, { ...this.knots.get(id), ...body, id, revision: ++this.revision, updated_at: now });
       return json(knotWritten(this.knots.get(id)!));
     }

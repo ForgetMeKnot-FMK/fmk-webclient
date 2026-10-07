@@ -3,6 +3,8 @@ import type { ChainedCommands } from "@tiptap/core";
 import type { Editor } from "@tiptap/vue-3";
 import { Icon } from "@iconify/vue/offline";
 import TableInsertMenu from "./TableInsertMenu.vue";
+import { insertImageFiles } from "@/lib/editor";
+import { useTemplateRef } from "vue";
 
 // An icon replaces the label where text would be long or repeat. `labelClass` shows the
 // format itself (bold, italic, strike)
@@ -20,6 +22,15 @@ const props = defineProps<{ editor: Editor | null | undefined }>();
 // Updates with every change: the Vue editor's state is reactive
 const isActive = (name: string, attrs?: Record<string, unknown>) => props.editor?.isActive(name, attrs) ?? false;
 const run = (cmd: Button["cmd"]) => props.editor && cmd(props.editor.chain().focus()).run();
+
+// Images: a file picker (on phones it also offers the camera)
+const picker = useTemplateRef<HTMLInputElement>("picker");
+async function onPicked(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = ""; // picking the same file again fires again
+  if (props.editor && files.length) await insertImageFiles(props.editor, files);
+}
 
 const groups: Button[][] = [
   [
@@ -53,6 +64,15 @@ const groups: Button[][] = [
 
 <template>
   <div class="flex flex-wrap gap-2">
+    <input
+      ref="picker"
+      type="file"
+      accept="image/*"
+      multiple
+      class="hidden"
+      data-image-picker
+      @change="onPicked"
+    />
     <template v-for="(group, i) in groups" :key="i">
     <div class="join">
       <button
@@ -68,6 +88,16 @@ const groups: Button[][] = [
     </div>
     <!-- Tables: a menu of sizes, after the block buttons -->
     <TableInsertMenu v-if="group.some((b) => b.title === 'Code block')" :editor="editor" />
+    <button
+      v-if="group.some((b) => b.title === 'Code block')"
+      class="btn btn-sm text-soft"
+      title="Insert image"
+      :disabled="!editor"
+      @mousedown.prevent
+      @click="picker?.click()"
+    >
+      <Icon icon="lucide:image-plus" />
+    </button>
     </template>
   </div>
 </template>

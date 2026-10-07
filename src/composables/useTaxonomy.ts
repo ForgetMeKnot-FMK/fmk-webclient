@@ -23,6 +23,10 @@ const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivi
 export const swatchOf = (color: string | null) =>
   KNOT_COLORS.find((c) => c.name === color)?.swatch ?? null;
 
+// A change that can't be made (a name in use, a category moved under itself); its message is
+// for the user
+export class TaxonomyError extends Error {}
+
 // A tag as typed: no "#" in front, no outer spaces
 export const cleanTag = (tag: string) => tag.trim().replace(/^#+/, "").trim();
 
@@ -37,7 +41,7 @@ export const cleanTag = (tag: string) => tag.trim().replace(/^#+/, "").trim();
  * @returns {{ id: string | null, added: boolean }} The last category's id, and whether
  *   anything was added
  */
-function addPath(all: Record<string, KnotCategory>, names: string[]) {
+export function addPath(all: Record<string, KnotCategory>, names: string[]) {
   let parentId: string | null = null;
   let added = false;
   for (const name of names) {
@@ -178,6 +182,105 @@ export function useTaxonomy() {
     return id as string | null;
   }
 
+  /**
+   * Renames a label. Its knots keep it (they point to it by id).
+   *
+   * @param {string} id The label's id
+   * @param {string} name The new name, as typed
+   * @returns {Promise<void>} Resolves once saved
+   * @throws {TaxonomyError} If the name is empty, or another label has it (ignoring case)
+   */
+  async function renameLabel(id: string, name: string) {
+    name = name.trim();
+    if (!name) throw new TaxonomyError("A label needs a name.");
+    if (labels.value.some((l) => l.id !== id && same(l.name, name)))
+      throw new TaxonomyError(`There is already a label "${name}".`);
+    await userAttributes.update((d) => {
+      if (d.knots.labels[id]) d.knots.labels[id].name = name;
+    });
+  }
+
+  // A label's color (null: none); it only colors the label's chip
+  async function recolorLabel(id: string, color: string | null) {
+    await userAttributes.update((d) => {
+      if (d.knots.labels[id]) d.knots.labels[id].color = color;
+    });
+  }
+
+  // Knots keep the id of a deleted label, which is then skipped (see `labelsOf`)
+  async function deleteLabel(id: string) {
+    await userAttributes.update((d) => {
+      delete d.knots.labels[id];
+    });
+  }
+
+  // Another category under the same parent has this name (ignoring case)
+  const nameTaken = (id: string, parentId: string | null, name: string) =>
+    categories.value.some((c) => c.id !== id && c.parentId === parentId && same(c.name, name));
+
+  /**
+   * Renames a category.
+   *
+   * @param {string} id The category's id
+   * @param {string} name The new name, as typed ("/" isn't allowed: it nests)
+   * @returns {Promise<void>} Resolves once saved
+   * @throws {TaxonomyError} If the name is empty, has a "/", or is taken next to it
+   */
+  async function renameCategory(id: string, name: string) {
+    name = name.trim();
+    const parentId = categories.value.find((c) => c.id === id)?.parentId ?? null;
+    if (!name) throw new TaxonomyError("A category needs a name.");
+    if (name.includes("/")) throw new TaxonomyError("A category's name can't have a /.");
+    if (nameTaken(id, parentId, name)) throw new TaxonomyError(`There is already a "${name}" there.`);
+    await userAttributes.update((d) => {
+      if (d.knots.categories[id]) d.knots.categories[id].name = name;
+    });
+  }
+
+  /**
+   * Moves a category (with everything under it) under another one, or to the
+   * top. It goes last among its new siblings.
+   *
+   * Example: moving Garden (under Life) to the top makes "Garden" a top-level
+   * category; its knots stay in it.
+   *
+   * @param {string} id The category's id
+   * @param {string | null} parentId Its new parent; null for the top
+   * @returns {Promise<void>} Resolves once saved
+   * @throws {TaxonomyError} If the parent is the category itself or under it, or a
+   *   category there has the same name
+   */
+  async function moveCategory(id: string, parentId: string | null) {
+    const c = categories.value.find((e) => e.id === id);
+    if (!c || c.parentId === parentId) return;
+    if (parentId && withSubcategories(id).includes(parentId))
+      throw new TaxonomyError("A category can't go under itself.");
+    if (nameTaken(id, parentId, c.name)) throw new TaxonomyError(`There is already a "${c.name}" there.`);
+    await userAttributes.update((d) => {
+      const all = d.knots.categories;
+      if (!all[id]) return;
+      const siblings = Object.values(all).filter((s) => (s.parentId ?? null) === parentId);
+      all[id] = { ...all[id], parentId, order: Math.max(-1, ...siblings.map((s) => s.order)) + 1 };
+    });
+  }
+
+  /**
+   * Deletes a category. The categories under it move up to its parent. Its own
+   * knots keep its id, so they show as uncategorized.
+   *
+   * @param {string} id The category's id
+   * @returns {Promise<void>} Resolves once saved
+   */
+  async function deleteCategory(id: string) {
+    await userAttributes.update((d) => {
+      const all = d.knots.categories;
+      const gone = all[id];
+      if (!gone) return;
+      for (const c of Object.values(all)) if (c.parentId === id) c.parentId = gone.parentId ?? null;
+      delete all[id];
+    });
+  }
+
   return {
     labels,
     categories,
@@ -187,5 +290,11 @@ export function useTaxonomy() {
     allTags,
     createLabel,
     createCategory,
+    renameLabel,
+    recolorLabel,
+    deleteLabel,
+    renameCategory,
+    moveCategory,
+    deleteCategory,
   };
 }

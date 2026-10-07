@@ -1,3 +1,4 @@
+import type { KnotAttributesData, KnotAttributesRow, KnotMeta } from "@/lib/FMK/crypto";
 import type { Editor } from "@tiptap/core";
 
 interface FMKSession {
@@ -85,48 +86,15 @@ interface FMKAPI {
   post<T = void>(path: string, body: unknown, options?: FMKRequestOptions): Promise<T>;
   put<T = void>(path: string, body: unknown, options?: FMKRequestOptions): Promise<T>;
   delete<T = void>(path: string, options?: FMKRequestOptions): Promise<T>;
-}
-
-interface FMKCrypto {
-  generateMasterSecret: (
-    password: string,
-    kdf_salt: Uint8Array,
-    kdf_iterations: number,
-    kdf_mem_kib: number,
-    kdf_algo: number,
-  ) => Promise<Uint8Array>;
-
-  generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
-
-  encryptString: (token: string) => { data: Uint8Array; iv: Uint8Array };
-  decryptString: (data: Uint8Array, iv: Uint8Array) => string;
-}
-
-// Knots
-interface KnotMeta {
-  color: string | null;
-  pinned: boolean;
-  order: number | null;
-  tags: string[];
-  labels: string[];
-  category: string | null;
-}
-
-// Client-only JSON, encrypted under the master key into knot_attributes.data
-interface KnotAttributesData extends KnotMeta {
-  title: string;
-  preview: string;
-}
-
-// knot_attributes row as returned by the server ([]byte fields base64-encoded)
-interface KnotAttributesRow {
-  knot_id: string;
-  owner_id: string;
-  data: string;
-  data_iv: string;
-  key_version: number;
-  revision: number;
-  updated_at: string;
+  // Raw bytes both ways (blobs): GET gives the bytes; PUT sends them, with extra headers, and
+  // reports its progress (0 to 1)
+  getBytes(path: string, options?: FMKRequestOptions): Promise<Uint8Array>;
+  putBytes<T = void>(
+    path: string,
+    body: Uint8Array,
+    headers: Record<string, string>,
+    onProgress?: (fraction: number) => void,
+  ): Promise<T>;
 }
 
 interface KnotColor {
@@ -141,20 +109,7 @@ interface FMKCore {
   b64dec: (encodedString: string) => Uint8Array;
   b64dec_urlsafe: (encodedString: string) => Uint8Array;
   api: FMKAPI;
-  auth: {
-    // Rejects with a LoginError
-    login: (
-      username: string,
-      password: string,
-      onStep?: (step: import("@/lib/FMK/api").AuthStep) => void,
-    ) => Promise<FMKSession>;
-    register: (
-      name: string,
-      username: string,
-      password: string,
-      onStep?: (step: import("@/lib/FMK/api").AuthStep) => void,
-    ) => Promise<boolean>;
-  };
+  auth: FMKAuth;
   crypto: {
     generateMasterSecret: (
       password: string,
@@ -165,8 +120,6 @@ interface FMKCore {
     ) => Promise<Uint8Array>;
     generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
     generateUserEncryptionData: (password: string) => Promise<FMKNewUserEncryptionDataEncoded>;
-    encryptString: (payload: string) => { data: Uint8Array; iv: Uint8Array };
-    decryptString: (data: Uint8Array, iv: Uint8Array) => string;
     seal: (plain: string | Uint8Array, key: Uint8Array, ad: string) => { data: string; iv: string };
     open: (data: string, iv: string, key: Uint8Array, ad: string) => Uint8Array;
     decryptAttributes: (row: KnotAttributesRow, masterKey: Uint8Array) => KnotAttributesData;

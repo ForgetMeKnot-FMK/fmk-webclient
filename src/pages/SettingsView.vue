@@ -3,6 +3,7 @@ import { api } from "@/lib/FMK/api";
 import { useKnotsStore } from "@/stores/knots";
 import { useProfileStore } from "@/stores/profile";
 import { useSyncStore } from "@/stores/sync";
+import { useToastsStore } from "@/stores/toasts";
 import { useUserAttributesStore } from "@/stores/userAttributes";
 import { Icon } from "@iconify/vue/offline";
 import { formatTimeAgo } from "@vueuse/core";
@@ -34,7 +35,9 @@ type SessionInfo = {
   current: boolean;
 };
 const sessions = ref<SessionInfo[] | null>(null);
+// Only when the sessions couldn't load: failed actions show a toast
 const error = ref("");
+const toasts = useToastsStore();
 const others = computed(() => (sessions.value ?? []).filter((s) => !s.current));
 const deviceIcon = (s: SessionInfo) =>
   /mobile|phone/i.test(s.device_label ?? "")
@@ -74,7 +77,7 @@ async function endSession(s: SessionInfo) {
     await api.delete(`/sessions/${s.id}`);
     sessions.value = (sessions.value ?? []).filter((x) => x.id !== s.id);
   } catch {
-    error.value = "Couldn't log out that device.";
+    toasts.error("Couldn't log out that device.");
   }
 }
 
@@ -84,7 +87,7 @@ async function endOtherSessions() {
     await api.delete("/sessions");
     await loadSessions();
   } catch {
-    error.value = "Couldn't log out the other devices.";
+    toasts.error("Couldn't log out the other devices.");
   }
 }
 </script>

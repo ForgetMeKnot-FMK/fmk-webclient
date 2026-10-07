@@ -6,6 +6,7 @@ import {
   type UserAttributesData,
   type UserAttributesRow,
 } from "@/lib/FMK/crypto";
+import { loadCachedUserAttributes, saveCachedUserAttributes } from "@/lib/indexCache";
 import { useSessionStore } from "@/stores/session";
 import { useSyncStore } from "@/stores/sync";
 import { defineStore } from "pinia";
@@ -68,14 +69,17 @@ export const useUserAttributesStore = defineStore("userAttributes", () => {
       const body = encryptUserAttributes(next, masterKey());
       const base = revision.value;
       try {
+        type Written = { revision: number; updated_at: string };
         const row =
           base === null
-            ? await api.post<{ revision: number }>("/user/attr", body)
-            : await api.put<{ revision: number }>("/user/attr", { ...body, revision: base });
+            ? await api.post<Written>("/user/attr", body)
+            : await api.put<Written>("/user/attr", { ...body, revision: base });
         // The answer has only the revision: the data is what was sent
         data.value = next;
         revision.value = row.revision;
         useSyncStore().noteRevision(row.revision);
+        // Kept on the device too: a restart shows it before the next sync
+        await saveCachedUserAttributes({ user_id: "", ...body, key_version: 1, ...row });
         return;
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 409) throw e;
@@ -89,10 +93,21 @@ export const useUserAttributesStore = defineStore("userAttributes", () => {
     throw new Error("Couldn't save the user attributes: other devices kept saving first");
   }
 
+  // At start: the row kept on the device (lib/indexCache.ts), until the first sync brings a newer
+  // one. A row this key can't read (another account's) is left to the sync
+  async function loadCached() {
+    const row = await loadCachedUserAttributes();
+    try {
+      if (row && session.masterKey) applyRow(row);
+    } catch {
+      // Not readable with this key
+    }
+  }
+
   function clear() {
     data.value = emptyUserAttributes();
     revision.value = null;
   }
 
-  return { data, revision, applySync, update, clear };
+  return { data, revision, applySync, update, loadCached, clear };
 });

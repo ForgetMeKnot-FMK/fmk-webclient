@@ -110,3 +110,33 @@ test.describe("remember me", () => {
     expect(days).toBeGreaterThan(27);
   });
 });
+
+test("92. the theme: the default from .env, then the user's pick, saved in the user attributes", async ({ page, api }) => {
+  await page.goto("/knots");
+  const theme = (name: string) => page.locator(`input.theme-controller[value=${name}]`);
+  // VITE_DEFAULT_THEME: on the page before the app starts, and checked in the picker
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("autumn");
+  await expect(theme("autumn")).toBeChecked();
+
+  await theme("dracula").evaluate((el) => (el as HTMLInputElement).click());
+  await expect.poll(() => api.find("POST", "/user/attr").length).toBe(1);
+  api.masterKey = new Uint8Array(Buffer.from((await page.evaluate(() => localStorage.getItem("masterKey")))!, "base64"));
+  expect(api.open(api.userAttrs!, "user_attributes")).toMatchObject({ theme: "dracula" });
+
+  // Kept on the device: a page that doesn't sync (the editor) has it after a reload
+  await expect(theme("dracula")).toBeChecked();
+  await page.waitForTimeout(300); // the copy on the device is written right after the save
+  await page.goto("/editor");
+  await expect(theme("dracula")).toBeChecked();
+
+  // Another device picks a theme: it comes with the next sync
+  api.userAttrs = {
+    ...api.seal({ knots: { labels: {}, categories: {} }, theme: "nord" }, "user_attributes"),
+    user_id: "u1",
+    key_version: 1,
+    revision: ++api.revision,
+    updated_at: "",
+  };
+  await page.goto("/knots");
+  await expect(theme("nord")).toBeChecked();
+});

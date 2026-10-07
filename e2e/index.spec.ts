@@ -100,7 +100,7 @@ test("38. older attributes (pinOrder, no order) keep their positions", async ({ 
   // Rows as saved before `order` existed: pinned ones by pinOrder, the rest by last edit
   const legacy = (attrs: object) =>
     page.evaluate(async (a) => {
-      const FMK = (window as any).FMK;
+      const FMK = window.FMK;
       const key = FMK.b64dec(localStorage.getItem("masterKey"));
       const knot = await FMK.api.post("/knot", {});
       const { data, iv } = FMK.crypto.seal(JSON.stringify(a), key, "knot_attributes");
@@ -128,9 +128,10 @@ test("38. older attributes (pinOrder, no order) keep their positions", async ({ 
 
 test("17. hover prefetch, cached open, view transition, cached return", async ({ page, api }) => {
   await page.addInitScript(() => {
-    (window as any).__vt = 0;
+    window.__vt = 0;
     const start = document.startViewTransition?.bind(document);
-    if (start) document.startViewTransition = ((cb: any) => ((window as any).__vt++, start(cb))) as any;
+    if (start)
+      document.startViewTransition = ((cb?: ViewTransitionUpdateCallback) => (window.__vt++, start(cb))) as typeof document.startViewTransition;
   });
   await seed(page, api, ["Alpha", "Beta"]);
 
@@ -138,11 +139,11 @@ test("17. hover prefetch, cached open, view transition, cached return", async ({
   await expect.poll(() => api.summary().sort()).toEqual(["GET /knot/k1", "GET /knot/k1/attr"]);
 
   api.reset();
-  const vt = await page.evaluate(() => (window as any).__vt);
+  const vt = await page.evaluate(() => window.__vt);
   await card(page, "Alpha").locator(".card-title").click();
   await expect(editor(page)).toContainText("Alpha");
   expect(api.summary()).toEqual([]); // opened from the prefetch cache
-  expect(await page.evaluate(() => (window as any).__vt)).toBeGreaterThan(vt);
+  expect(await page.evaluate(() => window.__vt)).toBeGreaterThan(vt);
 
   await page.locator("button[title=Close]").click();
   await expect(page).toHaveURL(/\/knots$/);
@@ -237,7 +238,8 @@ test("20. index header: fixed height, opaque while scrolling", async ({ page, ap
 
 test("24. editor changes made right before closing show on the index", async ({ page, api }) => {
   await page.goto("/knots");
-  await page.getByRole("link", { name: "New knot" }).click();
+  await page.locator("[data-new-knot-menu]").click();
+  await page.getByRole("link", { name: "Text" }).click();
   await editor(page).click();
   await page.keyboard.type("Fresh\nbody");
   await page.keyboard.press("ControlOrMeta+s");
@@ -324,7 +326,7 @@ test("58. at most 20 opened knots stay decrypted in memory; the oldest is fetche
     });
   }
   await page.goto("/knots");
-  await expect(page.getByText("No knots yet.")).toBeVisible(); // the first sync is done (it drops cached knots)
+  await expect(page.locator("[data-empty-index]")).toBeVisible(); // the first sync is done (it drops cached knots)
   // Open (prefetch) all 21 through the app's store
   const prefetch = (ids: string[]) =>
     page.evaluate(async (list) => {
@@ -341,4 +343,56 @@ test("58. at most 20 opened knots stay decrypted in memory; the oldest is fetche
   expect(api.find("GET", /^\/knot\/p\d+$/)).toHaveLength(0);
   await prefetch(["p0"]); // the oldest was dropped: fetched again
   expect(api.summary()).toContain("GET /knot/p0");
+});
+
+test("93. a change the server refuses shows a toast, and the card goes back", async ({ page, api }) => {
+  await seed(page, api, ["Alpha"]);
+  api.writesFail = true;
+  await card(page, "Alpha").hover();
+  await card(page, "Alpha").getByTitle("Pin").click();
+  const toast = page.locator("[data-toast]");
+  await expect(toast).toHaveText("Couldn't save that change.");
+  await expect(page.locator("section")).toHaveCount(1); // no Pinned section: the pin was undone
+  await toast.click();
+  await expect(toast).toHaveCount(0);
+});
+
+test("94. arrow keys move between cards by where they are on screen", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1400, height: 900 }); // several columns
+  await seed(page, api, ["A", "B", "C", "D", "E", "F"]);
+  const link = (title: string) => card(page, title).locator("[data-knot-link]");
+  const focused = () => page.evaluate(() => document.activeElement?.querySelector(".card-title")?.textContent);
+  // Newest first: F E D C B A, one per column on the first row
+  await link("F").focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await focused()).toBe("E");
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused()).toBe("F");
+  await page.keyboard.press("ArrowLeft"); // nothing there: stays
+  expect(await focused()).toBe("F");
+  await page.keyboard.press("Enter");
+  await expect(editor(page)).toContainText("F");
+});
+
+test("103. a new account's empty index offers example knots; home leads to the knots", async ({ page, api }) => {
+  await page.goto("/home");
+  await page.getByRole("link", { name: "Open your knots" }).click();
+  const empty = page.locator("[data-empty-index]");
+  await expect(empty).toContainText("No knots yet");
+  await empty.getByRole("button", { name: "Add example knots" }).click();
+  await expect(page.locator(".card")).toHaveCount(4);
+  await expect(empty).toHaveCount(0);
+  // The first one pinned, all with the example label and category
+  await expect(page.locator("section").first().locator(".card-title")).toHaveText(["Welcome to ForgetMeKnot"]);
+  await expect(page.locator(".card [data-category]").first()).toHaveText("Getting started");
+  await expect(page.locator(".card", { hasText: "Fold it away" }).locator(".knot-chip")).toHaveText(["Example"]);
+  expect(api.knots.size).toBe(4);
+
+  // Every feature they show renders in the editor
+  await card(page, "Fold it away").locator(".card-title").click();
+  await expect(editor(page).locator("[data-type=details]")).toHaveCount(1);
+  await page.goto("/knots");
+  await card(page, "Tables, math and code").locator(".card-title").click();
+  await expect(editor(page).locator("table")).toHaveCount(1);
+  await expect(editor(page).locator(".katex, [data-type=inline-math]").first()).toBeVisible();
 });

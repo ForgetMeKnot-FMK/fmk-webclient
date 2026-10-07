@@ -2,21 +2,27 @@
 import KnotCard from "@/components/KnotCard.vue";
 import IndexBreadcrumbs from "@/components/IndexBreadcrumbs.vue";
 import KnotInfoDialog from "@/components/KnotInfoDialog.vue";
+import KnotLoader from "@/components/KnotLoader.vue";
 import KnotSearchBar from "@/components/KnotSearchBar.vue";
 import KnotSidebar from "@/components/KnotSidebar.vue";
 import NewKnotFab from "@/components/NewKnotFab.vue";
+import NewKnotMenu from "@/components/NewKnotMenu.vue";
 import SearchSkeleton from "@/components/SearchSkeleton.vue";
 import SelectionBar from "@/components/SelectionBar.vue";
 import VirtualMasonry from "@/components/VirtualMasonry.vue";
 import TrashList from "@/components/TrashList.vue";
+import { useArrowNavigation } from "@/composables/useArrowNavigation";
 import { dragOptions as longPressDragOptions } from "@/composables/useLongPress";
 import { useTaxonomy } from "@/composables/useTaxonomy";
 import { metaOf, type KnotMeta } from "@/lib/FMK/crypto";
+import { dropOrders, orderOf } from "@/lib/knotOrder";
 import { buildSearchIndex, searchMatcher } from "@/lib/knotSearch";
+import { addStarterKnots } from "@/lib/starterKnots";
 import { useMasonryColumns } from "@/lib/masonry";
 import { useKnotsStore, type KnotCardData } from "@/stores/knots";
 import { useSearchStore } from "@/stores/search";
 import { useSyncStore } from "@/stores/sync";
+import { useToastsStore } from "@/stores/toasts";
 import { onKeyStroke, useMediaQuery } from "@vueuse/core";
 import { computed, onMounted, provide, reactive, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
@@ -28,8 +34,12 @@ const area = useTemplateRef<HTMLElement>("area");
 // The scrolling element: VirtualMasonry renders only the cards in its view
 provide("knotsScroller", useTemplateRef<HTMLElement>("scroller"));
 const layout = useMasonryColumns(area);
+// Arrow keys move between the cards (by where they are on screen); Enter opens one
+useArrowNavigation(area, "[data-knot-link]");
 const loading = ref(!knots.loaded);
+// Only when the knots couldn't load: failed actions show a toast
 const error = ref("");
+const toasts = useToastsStore();
 
 // Cached cards render instantly (needed for the editor → card morph on return);
 // the list is then brought up to date in the background (everything on the first visit,
@@ -44,11 +54,24 @@ onMounted(async () => {
   }
 });
 
+// The example knots, offered while the account has none
+const addingStarters = ref(false);
+async function addStarters() {
+  addingStarters.value = true;
+  try {
+    await addStarterKnots();
+  } catch {
+    toasts.error("Couldn't add the example knots.");
+  } finally {
+    addingStarters.value = false;
+  }
+}
+
 async function updateMeta(card: KnotCardData, meta: KnotMeta) {
   try {
     await knots.saveMeta(card, meta);
   } catch {
-    error.value = "Couldn't save that change.";
+    toasts.error("Couldn't save that change.");
   }
 }
 
@@ -64,17 +87,20 @@ watch(
 );
 
 // The filter, from the URL: ?category=<id> (with its subcategories) or "none", ?label=<id>,
-// ?tag=<name>, or ?trash=1 (a different list: TrashList)
+// ?tag=<name>, ?archive=1 (archived knots only), or ?trash=1 (a different list: TrashList)
 const { categoryPath, withSubcategories } = useTaxonomy();
 const trash = computed(() => route.query.trash === "1");
+const archiveView = computed(() => route.query.archive === "1");
 // The search bar narrows the sidebar's filter further (both must match)
 // Applied a moment after typing stops (see stores/search.ts)
 const searchStore = useSearchStore();
 const searchIndex = computed(() => buildSearchIndex(knots.cards));
 const searchMatches = computed(() => {
   const { category } = searchStore.applied;
+  // Elsewhere, archived knots show only when the search asks for them
+  const archive = archiveView.value ? "only" : searchStore.applied.archive;
   return searchMatcher(
-    searchStore.applied,
+    { ...searchStore.applied, archive },
     category ? withSubcategories(category) : [],
     searchIndex.value,
   );
@@ -95,7 +121,6 @@ const matches = computed(
 );
 
 // Keep-style sections, each in its own manual order (highest first): pinned, then the rest
-const orderOf = (c: KnotCardData) => c.order ?? c.updatedAt;
 const section = (isPinned: boolean) =>
   knots.cards
     .filter((c) => c.pinned === isPinned && matches.value(c))
@@ -111,6 +136,7 @@ const selectedCards = computed(() =>
   [...pinned.value, ...others.value].filter((c) => selected.has(c.id)),
 );
 const allPinned = computed(() => selectedCards.value.every((c) => c.pinned));
+const allArchived = computed(() => selectedCards.value.every((c) => c.archived));
 
 function toggle(id: string) {
   if (!selected.delete(id)) selected.add(id);
@@ -132,6 +158,11 @@ function pinSelected(pin: boolean) {
   }));
 }
 const colorSelected = (color: string | null) => bulk((c) => ({ ...metaOf(c), color }));
+// Archived (or taken out) knots are unpinned, and land on top of their new list in on-screen order
+function archiveSelected(archived: boolean) {
+  const now = Date.now();
+  return bulk((c, i) => ({ ...metaOf(c), archived, pinned: false, order: now - i }));
+}
 
 // --- Info dialog: from a card's menu, or the selection bar with one knot selected ---
 const infoId = ref<string | null>(null);
@@ -144,7 +175,7 @@ function organizeSelected() {
 async function deleteSelected() {
   const failed = await knots.deleteKnots([...selected]);
   clearSelection();
-  if (failed) error.value = `Couldn't delete ${failed} knot(s).`;
+  if (failed) toasts.error(`Couldn't delete ${failed} knot(s).`);
 }
 
 // Each section is its own list: cards reorder within it, never across (pinning is a button).
@@ -177,30 +208,20 @@ function blockClickAfterDrag(e: MouseEvent) {
 }
 
 /**
- * Saves a drop: only the moved card changes. Its `order` goes between its new
- * neighbours (higher comes first), so each drag is one save.
- *
- * Example: dropped between cards with order 300 and 100, it gets 200. At the
- * top, above 300, it gets 301.
+ * Saves a drop: the moved card gets an order between its new neighbours (one
+ * save). When that gap is used up, the section is renumbered (see `dropOrders`).
  *
  * @param {KnotCardData[]} list The section in its new order
  * @param {number} i The moved card's new position
- * @returns {Promise<void>} Resolves once saved (a failure shows an error)
+ * @returns {Promise<void>} Resolves once saved (a failure shows a toast)
  */
 async function onReorder(list: KnotCardData[], i: number) {
-  const card = list[i];
-  if (!card) return;
-  const above = list[i - 1]; // higher order = earlier
-  const below = list[i + 1];
-  const order =
-    above && below
-      ? (orderOf(above) + orderOf(below)) / 2
-      : above
-        ? orderOf(above) - 1
-        : below
-          ? orderOf(below) + 1
-          : orderOf(card);
-  await updateMeta(card, { ...metaOf(card), order });
+  const orders = dropOrders(list, i);
+  await Promise.all(
+    list
+      .filter((c) => orders.has(c.id))
+      .map((c) => updateMeta(c, { ...metaOf(c), order: orders.get(c.id)! })),
+  );
 }
 </script>
 
@@ -225,16 +246,18 @@ async function onReorder(list: KnotCardData[], i: number) {
             v-if="selecting"
             :count="selected.size"
             :all-pinned="allPinned"
+            :all-archived="allArchived"
             @clear="clearSelection"
             @pin="pinSelected"
             @color="colorSelected"
+            @archive="archiveSelected"
             @delete="deleteSelected"
             @organize="organizeSelected"
           />
           <div v-else class="flex items-center justify-between gap-2">
             <IndexBreadcrumbs class="shrink" />
             <KnotSearchBar v-if="!trash" hotkey class="max-sm:hidden w-96" />
-            <RouterLink to="/editor" class="btn btn-sm shrink-0">New knot</RouterLink>
+            <NewKnotMenu />
           </div>
         </div>
       </div>
@@ -247,8 +270,29 @@ async function onReorder(list: KnotCardData[], i: number) {
       <IndexBreadcrumbs class="sm:hidden -mt-2 mb-2" />
       <KnotSearchBar v-if="!trash" class="sm:hidden mb-4" />
       <TrashList v-if="trash" />
+      <!-- A new account: how to start, and the example knots on offer -->
+      <div
+        v-else-if="!loading && !error && !knots.cards.length && !archiveView"
+        class="hero py-16"
+        data-empty-index
+      >
+        <div class="hero-content flex-col text-center">
+          <KnotLoader class="text-primary" :height="40" />
+          <h2 class="text-xl font-semibold">No knots yet</h2>
+          <p class="max-w-sm text-base-content/70">
+            Tie your first one, or add a few examples to see what a knot can hold.
+          </p>
+          <div class="flex flex-wrap justify-center gap-2">
+            <RouterLink to="/editor" class="btn btn-primary">Tie your first knot</RouterLink>
+            <button class="btn" :disabled="addingStarters" @click="addStarters">
+              <span v-if="addingStarters" class="loading loading-spinner loading-sm"></span>
+              Add example knots
+            </button>
+          </div>
+        </div>
+      </div>
       <p v-else-if="!loading && !pinned.length && !others.length" class="text-base-content/60">
-        {{ knots.cards.length ? "No knots here." : "No knots yet." }}
+        {{ archiveView ? "No archived knots." : "No knots here." }}
       </p>
 
       <!-- Measured even in the trash: the header above lines up with it. The top padding keeps

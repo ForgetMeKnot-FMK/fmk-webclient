@@ -1,8 +1,17 @@
 import { api, ApiError } from "@/lib/FMK/api";
-import { decryptAttributes } from "@/lib/FMK/crypto";
+import {
+  decryptAttributes,
+  decryptContent,
+  DEFAULT_META,
+  markTitle,
+  metaOf,
+  unwrapKnotKey,
+} from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
 import { useSessionStore } from "@/stores/session";
 import { useSyncStore } from "@/stores/sync";
+import { useToastsStore } from "@/stores/toasts";
+import { useUploadsStore } from "@/stores/uploads";
 import type { Knot } from "@/types/globals";
 import { useEventListener, useOnline } from "@vueuse/core";
 import Dexie, { type EntityTable } from "dexie";
@@ -10,9 +19,33 @@ import { defineStore } from "pinia";
 import { v4 as uuidv4 } from "uuid";
 import { ref } from "vue";
 
+// A knot's encrypted fields, for POST / PUT /knot. `revision` (updates only): the knot's
+// revision this version is based on; the server refuses it (409) if another device saved since
+export type KnotBody = {
+  encrypted_content: string;
+  encrypted_content_iv: string;
+  wrapped_knot_key: string;
+  wrapped_knot_key_iv: string;
+  encrypted_title: string;
+  encrypted_title_iv: string;
+  revision?: number;
+  // The blobs (images) the knot uses, each once (the server links them; see the images plan)
+  blob_ids?: string[];
+};
+
+// A new blob (image) for PUT /blob/:id: the encrypted bytes, its wrapped key, the SHA-256 of
+// the bytes and, when it was looked up first, its dedup tag (all base64 but the bytes)
+export type BlobBody = {
+  data: Uint8Array;
+  wrapped_key: string;
+  wrapped_key_iv: string;
+  sha256: string;
+  tag?: string;
+};
+
 // A write to the server that may have to wait. Bodies are already encrypted
 export type OutboxEntry =
-  | { seq?: number; kind: "knot"; knotId: string; create: boolean; body: Record<string, string> }
+  | { seq?: number; kind: "knot"; knotId: string; create: boolean; body: KnotBody }
   | {
       seq?: number;
       kind: "attrs";
@@ -20,7 +53,9 @@ export type OutboxEntry =
       create: boolean;
       body: { data: string; data_iv: string };
     }
-  | { seq?: number; kind: "delete"; knotId: string };
+  | { seq?: number; kind: "delete"; knotId: string }
+  // `knotId` is the blob's id here (the queue is indexed by it)
+  | { seq?: number; kind: "blob"; knotId: string; body: BlobBody };
 
 // The server's answers to writes: only what the client doesn't already have
 export type KnotWriteResult = {
@@ -88,6 +123,9 @@ export const useOutboxStore = defineStore("outbox", () => {
   const renamed = ref<Record<string, Knot>>({});
   // The entry being sent: a change merged into it now would be lost when it is removed
   let sendingSeq: number | null = null;
+  // Knots whose waiting edit another device overtook: the edit was kept as a copy (`copyId`).
+  // An editor open on such a knot loads the other device's version
+  const conflicts = ref<{ knotId: string; copyId: string }[]>([]);
 
   async function refreshCount() {
     count.value = await db.entries.count().catch(() => 0);
@@ -145,6 +183,7 @@ export const useOutboxStore = defineStore("outbox", () => {
    */
   async function send(e: OutboxEntry): Promise<unknown> {
     const sync = useSyncStore();
+    if (e.kind === "blob") return sendBlob(e.knotId, e.body);
     if (e.kind === "knot") {
       const result = e.create
         ? await api.post<KnotWriteResult>("/knot", e.body, KEEPALIVE)
@@ -177,6 +216,76 @@ export const useOutboxStore = defineStore("outbox", () => {
     return res;
   }
 
+  /**
+   * A waiting knot edit the server refused because another device saved the
+   * knot first (409): nothing is lost, the waiting text becomes a new knot.
+   *
+   * 1. Decrypt the waiting text (its knot key is in the entry, wrapped).
+   * 2. Make a new knot of it, with " [COPY]" after its title, and the
+   *    original's order, category, labels and tags.
+   * 3. Say so (a toast), and tell an open editor (`conflicts`).
+   *
+   * Example: offline, a phone edits "Groceries"; a laptop edits it too. Back
+   * online, "Groceries" has the laptop's text, and "Groceries [COPY]" the
+   * phone's.
+   *
+   * @param {OutboxEntry & { kind: "knot" }} e The refused entry
+   * @returns {Promise<void>} Resolves once the copy is made (or queued)
+   */
+  async function keepBoth(e: OutboxEntry & { kind: "knot" }) {
+    const key = session.masterKey;
+    if (!key) return;
+    try {
+      const md = decryptContent(e.body, unwrapKnotKey(e.body, key));
+      const card = useKnotsStore().cards.find((c) => c.id === e.knotId);
+      const meta = card ? metaOf(card) : { ...DEFAULT_META, order: Date.now() };
+      const copyId = await useKnotsStore().createKnot(
+        markTitle(md, " [COPY]"),
+        meta,
+        card?.cover ?? null,
+      );
+      conflicts.value = [...conflicts.value, { knotId: e.knotId, copyId }];
+      useToastsStore().info(
+        "A knot changed on another device while yours waited. Your version is kept as a copy.",
+      );
+    } catch (err) {
+      console.warn("[outbox] couldn't keep the overtaken edit", e, err);
+    }
+  }
+
+  /**
+   * Uploads a blob, with its progress in the uploads store. If the server has another blob
+   * with its tag (the same file, uploaded at the same moment from elsewhere), it is uploaded
+   * again without the tag: knots already point to this id, so it must exist.
+   *
+   * @param {string} id The blob's id
+   * @param {BlobBody} body The encrypted bytes and their details
+   * @returns {Promise<unknown>} The server's answer
+   * @throws {Error} When the upload fails
+   */
+  async function sendBlob(id: string, body: BlobBody): Promise<unknown> {
+    const headers: Record<string, string> = {
+      "X-Blob-Key": body.wrapped_key,
+      "X-Blob-Key-Iv": body.wrapped_key_iv,
+      "X-Blob-Sha256": body.sha256,
+    };
+    const uploads = useUploadsStore();
+    const put = (h: Record<string, string>) =>
+      api.putBytes(`/blob/${id}`, body.data, h, (f) => uploads.set(id, f));
+    uploads.set(id, 0);
+    try {
+      if (!body.tag) return await put(headers);
+      try {
+        return await put({ ...headers, "X-Blob-Tag": body.tag });
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 409)) throw err;
+        return await put(headers);
+      }
+    } finally {
+      uploads.done(id); // sent, or waiting for the next try
+    }
+  }
+
   let flushing: Promise<void> | null = null;
   // Answers for queued changes that `write` is waiting on, by place in the queue
   const answers = new Map<number, unknown>();
@@ -189,6 +298,9 @@ export const useOutboxStore = defineStore("outbox", () => {
    * @returns {Promise<void>} Resolves when it stops
    */
   function flush(): Promise<void> {
+    // Overtaken edits, kept as copies once the flush is done (making a knot goes through the
+    // outbox too, and would wait for this flush)
+    const overtaken: (OutboxEntry & { kind: "knot" })[] = [];
     flushing ??= (async () => {
       try {
         while (session.isLoggedIn) {
@@ -199,7 +311,8 @@ export const useOutboxStore = defineStore("outbox", () => {
             answers.set(entry.seq!, await send(entry));
           } catch (e) {
             if (isTemporary(e)) break;
-            console.warn("[outbox] the server refused a change; dropped", entry, e);
+            if (entry.kind === "knot" && e instanceof ApiError && e.status === 409) overtaken.push(entry);
+            else console.warn("[outbox] the server refused a change; dropped", entry, e);
           } finally {
             sendingSeq = null;
           }
@@ -211,6 +324,7 @@ export const useOutboxStore = defineStore("outbox", () => {
         await refreshCount();
         flushing = null;
       }
+      for (const e of overtaken) await keepBoth(e);
     })();
     return flushing;
   }
@@ -246,6 +360,19 @@ export const useOutboxStore = defineStore("outbox", () => {
       return { sent: true, response };
     }
     return { sent: false };
+  }
+
+  /**
+   * Queues a change behind the waiting ones, and starts sending, without waiting for it.
+   * Blobs go this way: a knot save made after it queues behind it, so the server has the
+   * image before a knot says it uses it.
+   *
+   * @param {OutboxEntry} entry The change
+   * @returns {Promise<void>} Resolves once it is queued
+   */
+  async function queue(entry: OutboxEntry) {
+    await enqueue(entry);
+    void flush();
   }
 
   /**
@@ -321,11 +448,23 @@ export const useOutboxStore = defineStore("outbox", () => {
   async function clear() {
     await db.entries.clear().catch(() => {});
     renamed.value = {};
+    conflicts.value = [];
     answers.clear();
     await refreshCount();
   }
 
   useEventListener(window, "online", () => void flush());
 
-  return { online, count, renamed, write, flush, applyWaiting, localKnot, clear };
+  return {
+    online,
+    count,
+    renamed,
+    conflicts,
+    write,
+    queue,
+    flush,
+    applyWaiting,
+    localKnot,
+    clear,
+  };
 });

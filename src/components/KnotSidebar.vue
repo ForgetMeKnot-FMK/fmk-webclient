@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import CategoryTree from "@/components/CategoryTree.vue";
+import TaxonomyDialog from "@/components/TaxonomyDialog.vue";
 import { useTaxonomy } from "@/composables/useTaxonomy";
 import { Icon } from "@iconify/vue/offline";
+import { ref } from "vue";
 import { useRoute, type LocationQueryRaw } from "vue-router";
 
 // The index's sidebar: the `drawer-side` of a DaisyUI drawer whose toggle has the id `drawer`
@@ -10,7 +12,9 @@ import { useRoute, type LocationQueryRaw } from "vue-router";
 // query; the category tree folds per branch
 defineProps<{ drawer: string }>();
 
-const { labels, allTags } = useTaxonomy();
+const { labels, categories, allTags } = useTaxonomy();
+// Which list the edit dialog shows (null: closed)
+const editing = ref<"labels" | "categories" | null>(null);
 const route = useRoute();
 
 // Exactly this query is shown (no query: all knots). Marked with aria-current, which the menu
@@ -73,12 +77,27 @@ const sections = [
       </ul>
 
       <ul class="menu w-full is-drawer-close:hidden">
-        <li class="menu-title">Categories</li>
+        <li class="menu-title flex-row items-center justify-between">
+          Categories
+          <button
+            v-if="categories.length"
+            class="btn btn-ghost btn-xs btn-square"
+            title="Edit categories"
+            @click="editing = 'categories'"
+          >
+            <Icon icon="lucide:pencil" />
+          </button>
+        </li>
         <CategoryTree :parent-id="null" />
       </ul>
 
       <ul v-if="labels.length" class="menu w-full is-drawer-close:hidden">
-        <li class="menu-title">Labels</li>
+        <li class="menu-title flex-row items-center justify-between">
+          Labels
+          <button class="btn btn-ghost btn-xs btn-square" title="Edit labels" @click="editing = 'labels'">
+            <Icon icon="lucide:pencil" />
+          </button>
+        </li>
         <li v-for="l in labels" :key="l.id">
           <RouterLink :to="{ query: { label: l.id } }" :aria-current="isActive({ label: l.id }) ? 'page' : false">
             <Icon icon="lucide:tag" />
@@ -100,6 +119,17 @@ const sections = [
       <ul class="menu w-full mt-auto">
         <li>
           <RouterLink
+            :to="{ query: { archive: '1' } }"
+            class="is-drawer-close:tooltip is-drawer-close:tooltip-right is-drawer-close:size-12 is-drawer-close:grid is-drawer-close:place-content-center"
+            :aria-current="isActive({ archive: '1' }) ? 'page' : false"
+            data-tip="Archive"
+          >
+            <Icon icon="lucide:archive" class="is-drawer-close:size-5" />
+            <span class="is-drawer-close:hidden">Archive</span>
+          </RouterLink>
+        </li>
+        <li>
+          <RouterLink
             :to="{ query: { trash: '1' } }"
             class="is-drawer-close:tooltip is-drawer-close:tooltip-right is-drawer-close:size-12 is-drawer-close:grid is-drawer-close:place-content-center"
             :aria-current="isActive({ trash: '1' }) ? 'page' : false"
@@ -111,5 +141,6 @@ const sections = [
         </li>
       </ul>
     </nav>
+    <TaxonomyDialog :kind="editing" @close="editing = null" />
   </div>
 </template>

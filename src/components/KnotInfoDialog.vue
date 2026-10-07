@@ -4,6 +4,7 @@ import LabelPicker from "@/components/LabelPicker.vue";
 import TagEditor from "@/components/TagEditor.vue";
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
 import { metaOf, type KnotMeta } from "@/lib/FMK/crypto";
+import { blobIdsOf, knotImageUsage, maxImages, sizeText } from "@/lib/knotImages";
 import { useKnotsStore, type KnotCardData, type OpenedKnot } from "@/stores/knots";
 import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef, watch } from "vue";
@@ -20,6 +21,8 @@ const dialog = useTemplateRef<HTMLDialogElement>("dialog");
 // The full knot (fetched like a hover prefetch), for its dates and size
 const opened = ref<OpenedKnot | null>(null);
 const editing = ref<"labels" | "category" | "tags" | null>(null);
+// Its images against the per-knot quota
+const images = ref<Awaited<ReturnType<typeof knotImageUsage>> | null>(null);
 
 watch(
   () => props.card?.id,
@@ -28,9 +31,16 @@ watch(
     editing.value = null;
     if (!id) return dialog.value?.close();
     dialog.value?.showModal();
+    images.value = null;
     knots
       .prefetch(id)
-      .then((k) => props.card?.id === id && (opened.value = k))
+      .then(async (k) => {
+        if (props.card?.id !== id) return;
+        opened.value = k;
+        const cover = props.card?.cover;
+        const use = await knotImageUsage(blobIdsOf(k.markdown), cover ? [cover.id] : []);
+        if (props.card?.id === id) images.value = use;
+      })
       .catch(() => {});
   },
   { flush: "post" },
@@ -82,6 +92,14 @@ const size = computed(() => {
         <dd>{{ date(opened?.initial.doc.updated_at) }}</dd>
         <dt class="text-base-content/60">Size</dt>
         <dd>{{ size }}</dd>
+        <dt class="text-base-content/60">Images</dt>
+        <dd data-images>
+          <template v-if="images">
+            {{ images.count }} of {{ maxImages(images.quota) }},
+            {{ sizeText(images.bytes) }} of {{ sizeText(images.quota.knot_bytes) }}
+          </template>
+          <template v-else>…</template>
+        </dd>
         <dt class="text-base-content/60">Pinned</dt>
         <dd>{{ card.pinned ? "Yes" : "No" }}</dd>
       </dl>

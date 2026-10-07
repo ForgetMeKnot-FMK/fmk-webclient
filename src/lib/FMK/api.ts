@@ -6,6 +6,7 @@ import type {
   FMKSession,
   LoginError,
 } from "@/types/globals";
+import axios, { isAxiosError } from "axios";
 import sodium from "libsodium-wrappers-sumo";
 import {
   b64dec,
@@ -93,6 +94,75 @@ const request = async <T>(
 };
 
 /**
+ * Sends one request with raw bytes (blobs), or for raw bytes.
+ *
+ * @param {string} method `GET` or `PUT`
+ * @param {string} path Endpoint path, relative to `BASE_URL` (e.g. `/blob/<id>`)
+ * @param {Uint8Array | undefined} body The bytes to send, if any
+ * @param {Record<string, string>} extra More headers (e.g. `X-Blob-Key`)
+ * @param {FMKRequestOptions} options As for `request`
+ * @returns {Promise<Response>} The response, to be read by the caller
+ * @throws {ApiError} On any non-2xx response (with the parsed JSON body, if any)
+ */
+const requestRaw = async (
+  method: string,
+  path: string,
+  body: Uint8Array | undefined,
+  extra: Record<string, string>,
+  { auth = true, keepalive = false }: FMKRequestOptions = {},
+): Promise<Response> => {
+  const headers: Record<string, string> = { ...extra };
+  if (body) headers["Content-Type"] = "application/octet-stream";
+  if (auth) Object.assign(headers, useSessionStore().authHeaders);
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers,
+    keepalive,
+    body: body as BodyInit | undefined,
+  });
+  if (res.status === 401 && auth) unauthorizedHandler?.(headers.Authorization);
+  if (!res.ok) throw new ApiError(res.status, method, path, parseJson(await res.text()));
+  return res;
+};
+
+/**
+ * Uploads raw bytes (a blob), and reports how much is sent. fetch can't tell upload progress,
+ * so this uses axios (XMLHttpRequest).
+ *
+ * @param {string} path Endpoint path, relative to `BASE_URL` (e.g. `/blob/<id>`)
+ * @param {Uint8Array} body The bytes
+ * @param {Record<string, string>} extra More headers (e.g. `X-Blob-Key`)
+ * @param {(fraction: number) => void} [onProgress] Called as the bytes go, with 0 to 1
+ * @returns {Promise<T>} The parsed JSON response, or `undefined` when it's empty
+ * @throws {ApiError} On a non-2xx response; a `TypeError` when the server can't be reached
+ *   (like fetch, so the outbox knows to wait)
+ */
+const uploadBytes = async <T>(
+  path: string,
+  body: Uint8Array,
+  extra: Record<string, string>,
+  onProgress?: (fraction: number) => void,
+): Promise<T> => {
+  const headers: Record<string, string> = {
+    ...extra,
+    "Content-Type": "application/octet-stream",
+    ...useSessionStore().authHeaders,
+  };
+  try {
+    const res = await axios.put(`${BASE_URL}${path}`, body, {
+      headers,
+      transformRequest: (data) => data, // the bytes as they are
+      onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
+    });
+    return res.data as T;
+  } catch (e) {
+    if (!isAxiosError(e) || !e.response) throw new TypeError(`PUT ${path}: network error`);
+    if (e.response.status === 401) unauthorizedHandler?.(headers.Authorization);
+    throw new ApiError(e.response.status, "PUT", path, e.response.data);
+  }
+};
+
+/**
  * The server API (also `window.FMK.api` in development); see `FMKAPI` for the contract
  */
 const api: FMKAPI = {
@@ -101,6 +171,9 @@ const api: FMKAPI = {
   post: (path, body, options) => request("POST", path, body, options),
   put: (path, body, options) => request("PUT", path, body, options),
   delete: (path, options) => request("DELETE", path, undefined, options),
+  getBytes: async (path, options) =>
+    new Uint8Array(await (await requestRaw("GET", path, undefined, {}, options)).arrayBuffer()),
+  putBytes: (path, body, headers, onProgress) => uploadBytes(path, body, headers, onProgress),
 };
 
 /**

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
+import { useToastsStore } from "@/stores/toasts";
 import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef } from "vue";
 
@@ -8,7 +9,7 @@ const model = defineModel<string[]>({ required: true });
 
 const { labels, createLabel } = useTaxonomy();
 const query = ref("");
-const error = ref("");
+const toasts = useToastsStore();
 const input = useTemplateRef<HTMLInputElement>("input");
 
 const filtered = computed(() => {
@@ -28,7 +29,6 @@ function toggle(id: string) {
 async function create() {
   const name = query.value.trim();
   if (!name) return;
-  error.value = "";
   // The Create button goes away once the new one exists: focus moves here first, or a menu
   // would close
   input.value?.focus();
@@ -37,7 +37,7 @@ async function create() {
     if (!model.value.includes(id)) model.value = [...model.value, id];
     query.value = "";
   } catch {
-    error.value = "Couldn't create the label.";
+    toasts.error("Couldn't create the label.");
   }
 }
 
@@ -75,6 +75,5 @@ function onEnter() {
       <Icon icon="lucide:plus" />
       <span class="truncate">Create "{{ query.trim() }}"</span>
     </button>
-    <p v-if="error" class="text-xs text-error">{{ error }}</p>
   </div>
 </template>

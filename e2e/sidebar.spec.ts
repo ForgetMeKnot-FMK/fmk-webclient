@@ -137,3 +137,39 @@ test("87. expanding the sidebar (fewer columns) keeps every card's height: no ov
   await page.waitForTimeout(400);
   expect(await overlaps()).toBe(0);
 });
+
+test("100. archive: knots leave the index, keep their category, and the search can bring them back", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seed(page, api, KNOTS);
+  // Archive "Dal" from its menu
+  const dal = page.locator(".card", { hasText: "Dal" }).first();
+  await dal.hover();
+  await dal.getByTitle("More").click();
+  await dal.getByRole("button", { name: "Archive" }).click();
+  await expect.poll(async () => (await titles(page)).sort()).toEqual(["Loose", "Lunch", "Piranesi"]);
+
+  // The archive view: only archived knots, with their category
+  await sidebar(page).locator("a[data-tip=Archive]").click();
+  await expect(page).toHaveURL(/\?archive=1$/);
+  expect(await crumbs(page)).toEqual(["All knots", "Archive"]);
+  await expect.poll(() => titles(page)).toEqual(["Dal"]);
+  await expect(page.locator(".card [data-category]")).toHaveText("Life / Food");
+  await expect(page.locator(".card [data-archived]")).toHaveCount(0); // every card here is archived
+
+  // Elsewhere, the search can include archived knots, or show only them
+  await sidebar(page).getByRole("link", { name: "All knots" }).click();
+  await page.getByTitle(/Search in a category/).filter({ visible: true }).click();
+  const archive = page.getByLabel("Archive", { exact: true }).filter({ visible: true });
+  await archive.selectOption("include");
+  await expect.poll(async () => (await titles(page)).length).toBe(4);
+  await expect(page.locator(".card", { hasText: "Dal" }).locator("[data-archived]")).toBeVisible();
+  await archive.selectOption("only");
+  await expect.poll(() => titles(page)).toEqual(["Dal"]);
+
+  // Unarchive from the selection bar
+  await longPress(page, page.locator(".card", { hasText: "Dal" }).first());
+  await page.getByTitle("Unarchive").click();
+  await page.getByTitle(/Search in a category/).filter({ visible: true }).click(); // the header is back
+  await archive.selectOption("exclude");
+  await expect.poll(async () => (await titles(page)).length).toBe(4);
+});

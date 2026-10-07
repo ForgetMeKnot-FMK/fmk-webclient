@@ -198,3 +198,14 @@ test("86. icons ship with the app: nothing is fetched from Iconify, and icon but
   expect(outside).toEqual([]);
   expect(api.calls.length).toBeGreaterThan(0);
 });
+
+test("89. logged in, the login and register pages go on to the knots (or the redirect)", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page).toHaveURL(/\/knots$/);
+  await page.goto("/register");
+  await expect(page).toHaveURL(/\/knots$/);
+  await page.goto("/login?redirect=/settings");
+  await expect(page).toHaveURL(/\/settings$/);
+  // The app bar's own links never offer them
+  await expect(page.getByRole("link", { name: "Login" })).toHaveCount(0);
+});

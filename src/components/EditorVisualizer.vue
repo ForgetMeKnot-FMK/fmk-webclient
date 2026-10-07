@@ -43,7 +43,7 @@ const { copy, copied } = useClipboard({ source: output });
           {{ copied ? "Copied" : "Copy" }}
         </button>
         <pre
-          class="bg-base-200 rounded-box p-4 overflow-auto text-sm max-h-[70vh]"
+          class="bg-base-200 rounded-box p-4 overflow-auto text-sm max-h-[70dvh]"
         ><code>{{ output }}</code></pre>
       </div>
     </div>

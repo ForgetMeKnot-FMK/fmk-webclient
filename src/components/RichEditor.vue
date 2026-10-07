@@ -1,33 +1,70 @@
 <script setup lang="ts">
+import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
 import { useTypewriter } from "@/composables/useTypewriter";
 import { useSettingsStore } from "@/stores/settings";
+import { markdownOffsetFor, richPosFor } from "@/lib/editorCursor";
 import { cardColorClass } from "@/lib/FMK/colors";
 import type { KnotMeta } from "@/lib/FMK/crypto";
 import { Icon } from "@iconify/vue/offline";
 import type { Editor } from "@tiptap/vue-3";
 import { EditorContent } from "@tiptap/vue-3";
 import KnotActions from "./KnotActions.vue";
-import PlainEditor from "./PlainEditor.vue";
+import KnotMenu from "./KnotMenu.vue";
+import type PlainEditorType from "./PlainEditor.vue";
 import RichEditorToolbar from "./RichEditorToolbar.vue";
+import ImageMenu from "./ImageMenu.vue";
 import TableMenu from "./TableMenu.vue";
+import TaskListMenu from "./TaskListMenu.vue";
 
 import { Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { reactive, ref, watch, watchEffect } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  reactive,
+  ref,
+  useTemplateRef,
+  watch,
+  watchEffect,
+} from "vue";
+
+// Plain mode (CodeMirror, Vim) is most of the editor's code: loaded the first time it's opened
+const PlainEditor = defineAsyncComponent(() => import("./PlainEditor.vue"));
 
 // title: the knot's title (its first line), empty until there is one
 // markdown: the knot's Markdown as written (see useKnotMarkdown), shown in Plain mode
+// readOnly: the knot can't be edited here now (another tab edits it, or a conflict waits for a
+// choice): the text, the toolbar and the actions are locked. The default slot shows a banner
+// under the header (why, and what can be done)
 const props = defineProps<{
   editor: Editor | null | undefined;
   markdown: string | null;
   status?: string;
   title?: string;
+  readOnly?: boolean;
 }>();
 const title = reactive(useTypewriter(() => props.title ?? ""));
-// Pin + color; the actions are hidden when no meta is bound
+// Pin, color, labels, category, tags, archive; the actions are hidden when no meta is bound
 const meta = defineModel<KnotMeta>("meta");
-// Close button (the parent decides where to go); text typed in Plain mode
-const emit = defineEmits<{ close: []; plainInput: [markdown: string] }>();
+// Shown under the header (changed through the ⋮ menu, as on the cards)
+const { labelsOf, categoryPath } = useTaxonomy();
+const labels = computed(() => (meta.value ? labelsOf(meta.value.labels) : []));
+const category = computed(() => categoryPath(meta.value?.category ?? null).join(" / "));
+// Close button (the parent decides where to go); text typed in Plain mode, and `flushPlain` to
+// get it into the rich editor now (it follows a moment later otherwise); Delete, once confirmed
+const emit = defineEmits<{
+  close: [];
+  plainInput: [markdown: string];
+  flushPlain: [];
+  delete: [];
+}>();
+const confirmDelete = useTemplateRef<HTMLDialogElement>("confirmDelete");
+// From the ⋮ menu: close it (it's focus-based), then ask
+function openDelete() {
+  (document.activeElement as HTMLElement | null)?.blur();
+  confirmDelete.value?.showModal();
+}
 // Disable spellcheck inside code blocks
 const noSpellcheck = new Plugin({
   props: {
@@ -47,6 +84,11 @@ watch(
   (e) => e?.registerPlugin(noSpellcheck),
   { immediate: true },
 );
+watch(
+  () => [props.editor, props.readOnly] as const,
+  ([e, readOnly]) => e?.setEditable(!readOnly),
+  { immediate: true },
+);
 
 const preview = defineModel<boolean>("preview", { default: false });
 const mode = ref<"rich" | "plain">("rich");
@@ -57,10 +99,45 @@ const markdownText = ref("");
 // Markdown is the bridge between the two editors. Plain shows it as written, not as the
 // rich editor would write it
 const settings = useSettingsStore();
+const plainEditor = useTemplateRef<InstanceType<typeof PlainEditorType>>("plainEditor");
+// Where Plain mode's cursor starts: the rich editor's cursor, in the Markdown
+const plainCursor = ref(0);
+
+/**
+ * Switches between Rich and Plain, keeping the cursor's place.
+ *
+ * 1. To Plain: show the knot's Markdown, with the cursor where the rich
+ *    editor's was (`markdownOffsetFor`).
+ * 2. To Rich: first bring the rich editor up to date with what was typed
+ *    (`flushPlain`), then put its cursor where Plain's was (`richPosFor`).
+ *    The focus only moves there with a mouse (on touch screens it would open
+ *    the keyboard).
+ * 3. The mode used last is the preferred one (settings).
+ *
+ * @param {"rich" | "plain"} next The mode to show
+ */
 function setMode(next: "rich" | "plain") {
-  if (next === "plain") markdownText.value = props.markdown ?? "";
+  if (next === mode.value) return;
+  const e = props.editor;
+  let pos: number | null = null;
+  if (next === "plain") {
+    markdownText.value = props.markdown ?? "";
+    plainCursor.value = e ? markdownOffsetFor(e, markdownText.value) : 0;
+  } else {
+    const offset = plainEditor.value?.cursor() ?? 0;
+    emit("flushPlain");
+    pos = e ? richPosFor(e, markdownText.value, offset) : null;
+  }
   mode.value = next;
   settings.preferredEditor = next; // the last one used is the preferred one
+  // Once the rich editor shows again (after the mode change renders)
+  if (e && pos !== null) {
+    const at = pos;
+    void nextTick(() => {
+      const chain = e.chain().setTextSelection(at).scrollIntoView();
+      (window.matchMedia("(pointer: coarse)").matches ? chain : chain.focus()).run();
+    });
+  }
 }
 
 // Open in the preferred editor, once the knot's Markdown is ready (after the editor's "create")
@@ -104,7 +181,16 @@ watchEffect(() => {
           class="order-last basis-full flex items-center justify-between gap-1 sm:order-none sm:basis-auto sm:gap-2"
         >
           <!-- Phones: pin/color at the right edge, so the color menu has room to open leftwards -->
-          <KnotActions v-if="meta" v-model:meta="meta" class="order-last sm:order-none" />
+          <div v-if="meta" class="order-last flex items-center gap-1 sm:order-none" :inert="readOnly">
+            <KnotActions v-model:meta="meta" />
+            <KnotMenu v-model:meta="meta" no-info>
+              <li>
+                <button class="text-error" @click="openDelete">
+                  <Icon icon="lucide:trash-2" /> Delete
+                </button>
+              </li>
+            </KnotMenu>
+          </div>
           <div class="flex items-center gap-1 sm:gap-2">
             <!-- Icon only on phones, where the row is tight -->
             <button
@@ -148,13 +234,31 @@ watchEffect(() => {
           <Icon icon="lucide:x" />
         </button>
       </div>
+      <slot />
+      <div
+        v-if="meta && (meta.archived || category || labels.length || meta.tags.length)"
+        class="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60"
+        data-editor-taxonomy
+      >
+        <span v-if="meta.archived" class="inline-flex items-center gap-1">
+          <Icon icon="lucide:archive" /> Archived
+        </span>
+        <span v-if="category" class="inline-flex items-center gap-1" data-category>
+          <Icon icon="lucide:folder" /> {{ category }}
+        </span>
+        <span v-for="l in labels" :key="l.id" class="knot-chip">
+          <span v-if="swatchOf(l.color)" class="size-2 rounded-full" :class="swatchOf(l.color)!"></span>
+          {{ l.name }}
+        </span>
+        <span v-for="t in meta.tags" :key="t">#{{ t }}</span>
+      </div>
       <template v-if="editor">
         <div v-show="mode === 'rich'" class="flex flex-col flex-1 min-h-0">
           <!-- Collapses by animating its row from 1fr to 0fr; hidden from focus and screen readers when closed -->
           <div
             class="grid transition-[grid-template-rows,opacity] duration-200 ease-out"
             :class="toolbarOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr] opacity-0'"
-            :inert="!toolbarOpen"
+            :inert="!toolbarOpen || readOnly"
             :aria-hidden="!toolbarOpen"
           >
             <!-- Clipped only while closed (for the collapse), so the table menu can open over the text -->
@@ -169,17 +273,40 @@ watchEffect(() => {
             class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden -mx-4 -mb-4 px-4 pb-4 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6"
           >
             <EditorContent :editor="editor" class="h-full" />
-            <TableMenu :editor="editor" />
+            <!-- Each bubble menu in its own element: Tiptap moves a menu's element elsewhere, and
+                 Vue would lose its place among siblings -->
+            <template v-if="!readOnly">
+              <div><TableMenu :editor="editor" /></div>
+              <div v-if="meta"><TaskListMenu v-model:meta="meta" :editor="editor" /></div>
+              <div><ImageMenu :editor="editor" /></div>
+            </template>
           </div>
         </div>
         <PlainEditor
           v-if="mode === 'plain'"
+          ref="plainEditor"
           class="flex-1"
+          :cursor="plainCursor"
+          :read-only="readOnly"
           :model-value="markdownText"
           @update:model-value="onPlainInput"
         />
       </template>
       <span v-else class="loading loading-spinner"></span>
     </div>
+
+    <dialog ref="confirmDelete" class="modal">
+      <div class="modal-box">
+        <h3 class="text-lg font-bold">Delete this knot?</h3>
+        <p class="py-4">It goes to the Trash, where you can restore it.</p>
+        <div class="modal-action">
+          <form method="dialog" class="flex gap-2">
+            <button class="btn">Cancel</button>
+            <button class="btn btn-error" @click="emit('delete')">Delete</button>
+          </form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop"><button>close</button></form>
+    </dialog>
   </div>
 </template>

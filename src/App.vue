@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ThemePicker from "@/components/ThemePicker.vue";
+import ToastHost from "@/components/ToastHost.vue";
 import UserMenu from "@/components/UserMenu.vue";
 import { onUnauthorized } from "@/lib/FMK/api";
 import { useSessionStore } from "@/stores/session";
@@ -8,6 +9,8 @@ import { useFullscreen, useTimeoutFn } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useOutboxStore } from "./stores/outbox";
+import { useUserAttributesStore } from "./stores/userAttributes";
+import { useSyncStore } from "./stores/sync";
 
 const homeRoute: string = "/home";
 
@@ -49,6 +52,19 @@ watch(
   (now, before) => now && !before && playLogoIntro(),
 );
 
+// Every page catches up with other tabs and devices when the tab gets focus (the sync store
+// listens for it), not only the ones that use the store themselves
+useSyncStore();
+
+// Logged in: the user attributes kept on the device (the theme, labels...) apply at once, on any
+// page, before the first sync
+const userAttributes = useUserAttributesStore();
+watch(
+  () => session.isLoggedIn,
+  (now) => now && void userAttributes.loadCached(),
+  { immediate: true },
+);
+
 // Close the phone menu (a focus-based dropdown) after picking an entry
 const closeMenu = () => (document.activeElement as HTMLElement | null)?.blur();
 
@@ -65,7 +81,8 @@ onUnauthorized((rejected) => {
 </script>
 
 <template>
-  <div class="h-screen flex flex-col">
+  <!-- The visible height (dvh): on phones, 100vh is taller than the screen with the URL bar -->
+  <div class="h-dvh flex flex-col">
     <div class="app-nav navbar bg-base-200 relative z-30 max-sm:min-h-18 max-sm:px-3">
       <div class="flex-1 flex items-center">
         <!-- Below lg, the index's sidebar is an overlay drawer: this opens it (KnotIndexView) -->
@@ -153,5 +170,6 @@ onUnauthorized((rejected) => {
     <main class="flex-1 min-h-0">
       <RouterView />
     </main>
+    <ToastHost />
   </div>
 </template>

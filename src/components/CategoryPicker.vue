@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTaxonomy } from "@/composables/useTaxonomy";
+import { useToastsStore } from "@/stores/toasts";
 import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef } from "vue";
 
@@ -8,7 +9,7 @@ const model = defineModel<string | null>({ required: true });
 
 const { categories, createCategory } = useTaxonomy();
 const query = ref("");
-const error = ref("");
+const toasts = useToastsStore();
 const input = useTemplateRef<HTMLInputElement>("input");
 
 const pathText = (path: string[]) => path.join(" / ");
@@ -30,7 +31,6 @@ const canCreate = computed(() => {
 });
 
 async function create() {
-  error.value = "";
   // The Create button goes away once the new one exists: focus moves here first, or a menu
   // would close
   input.value?.focus();
@@ -39,7 +39,7 @@ async function create() {
     if (id) model.value = id;
     query.value = "";
   } catch {
-    error.value = "Couldn't create the category.";
+    toasts.error("Couldn't create the category.");
   }
 }
 
@@ -87,6 +87,5 @@ function onEnter() {
       <Icon icon="lucide:folder-plus" />
       <span class="truncate">Create "{{ query.trim() }}"</span>
     </button>
-    <p v-if="error" class="text-xs text-error">{{ error }}</p>
   </div>
 </template>

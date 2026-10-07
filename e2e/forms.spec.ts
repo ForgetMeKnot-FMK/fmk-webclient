@@ -91,3 +91,13 @@ test("67. registering shows a welcome, and Log in opens the login with the usern
   await expect(page.locator("#username")).toHaveValue("ann-1");
 });
 
+
+test("102. the home page says what the app is, and leads to register or log in", async ({ page }) => {
+  await page.goto("/home");
+  await expect(page.locator("h1")).toHaveText("ForgetMeKnot");
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(/\/register$/);
+  await page.goto("/home");
+  await page.locator("main").getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});

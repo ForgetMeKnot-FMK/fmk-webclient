@@ -1,4 +1,5 @@
 import { api } from "@/lib/FMK/api";
+import { clearImages } from "@/lib/knotImages";
 import { useKnotsStore } from "@/stores/knots";
 import { useOutboxStore } from "@/stores/outbox";
 import { useProfileStore } from "@/stores/profile";
@@ -8,8 +9,9 @@ import { useUserAttributesStore } from "@/stores/userAttributes";
 
 /**
  * Forgets the account's data on this device: decrypted knots and user
- * attributes in memory, the sync revision, the kept index, and changes still
- * waiting to be sent (they must not go out under another account).
+ * attributes in memory, the sync revision, the kept index, changes still
+ * waiting to be sent (they must not go out under another account), and the
+ * images kept on the device.
  *
  * @returns {Promise<void>} Resolves once the waiting changes are gone
  */
@@ -19,6 +21,7 @@ export async function clearAccountData() {
   useSyncStore().clear();
   useProfileStore().clear();
   await useOutboxStore().clear();
+  await clearImages();
 }
 
 /**

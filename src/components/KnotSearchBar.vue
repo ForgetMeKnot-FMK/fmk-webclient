@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useTaxonomy } from "@/composables/useTaxonomy";
-import { emptySearch, type KnotSearch } from "@/lib/knotSearch";
+import { emptySearch, type ArchiveFilter, type KnotSearch } from "@/lib/knotSearch";
 import { useSearchStore } from "@/stores/search";
 import { Icon } from "@iconify/vue/offline";
 import { onKeyStroke } from "@vueuse/core";
 import { computed, toRef, useTemplateRef } from "vue";
+import { useRoute } from "vue-router";
 
 // The index's search field (DaisyUI input + kbd), with a dropdown to narrow it to a category
 // or a label. `hotkey`: Ctrl/Cmd+K focuses this one (only one instance on screen should have it)
@@ -14,7 +15,20 @@ const { hotkey = false } = defineProps<{ hotkey?: boolean }>();
 
 const { categories, labels } = useTaxonomy();
 const input = useTemplateRef<HTMLInputElement>("input");
-const narrowed = computed(() => !!search.value.category || !!search.value.label);
+// The archive view lists archived knots only: the archive choice doesn't apply there
+const route = useRoute();
+const archiveView = computed(() => route.query.archive === "1");
+const narrowed = computed(
+  () =>
+    !!search.value.category ||
+    !!search.value.label ||
+    (!archiveView.value && search.value.archive !== "exclude"),
+);
+const archiveChoices: { value: ArchiveFilter; label: string }[] = [
+  { value: "exclude", label: "Without archived" },
+  { value: "include", label: "With archived" },
+  { value: "only", label: "Only archived" },
+];
 
 onKeyStroke(
   (e) => hotkey && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k",
@@ -55,7 +69,7 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
         role="button"
         class="btn btn-ghost btn-square"
         :class="{ 'btn-active': narrowed }"
-        title="Search in a category or label"
+        title="Search in a category, a label or the archive"
       >
         <Icon icon="lucide:list-filter" />
       </div>
@@ -83,8 +97,17 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
             <option value="">Any label</option>
             <option v-for="l in labels" :key="l.id" :value="l.id">{{ l.name }}</option>
           </select>
+          <select
+            v-if="!archiveView"
+            class="select select-sm w-full"
+            aria-label="Archive"
+            :value="search.archive"
+            @change="set({ archive: ($event.target as HTMLSelectElement).value as ArchiveFilter })"
+          >
+            <option v-for="a in archiveChoices" :key="a.value" :value="a.value">{{ a.label }}</option>
+          </select>
           <button
-            v-if="narrowed || search.text"
+            v-if="narrowed || search.text || search.archive !== 'exclude'"
             class="btn btn-ghost btn-sm"
             @click="search = emptySearch()"
           >

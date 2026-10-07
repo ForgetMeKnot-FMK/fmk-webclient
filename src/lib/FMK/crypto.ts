@@ -1,4 +1,3 @@
-import { useSessionStore } from "@/stores/session";
 import type {
   FMKNewUserEncryptionDataEncoded,
   FMKNewUserEncryptionDataRaw,
@@ -6,6 +5,7 @@ import type {
 import sodium from "libsodium-wrappers-sumo";
 import MarkdownIt from "markdown-it";
 import type Token from "markdown-it/lib/token.mjs";
+import { checklistsFirst } from "../checklist"; // relative: the seed script imports this file too
 import { pwhash } from "./kdf";
 
 /**
@@ -135,8 +135,6 @@ const makeUserEncryptionData = async (
   const { publicKey: pub_key_x25519, privateKey: priv_key_x25519 } = sodium.crypto_box_keypair(); // both 32 bytes
   secrets.push(priv_key_x25519);
 
-  // TODO: send pub_key_x25519 to server; wrap priv_key_x25519 under masterKey (next step, later)
-
   /**
    * Step 8: Wrap the private key for storage
    */
@@ -244,42 +242,6 @@ const wipe = (...secrets: (Uint8Array | null | undefined)[]) => {
 };
 
 /**
- * Master-key helpers
- */
-
-const encryptString = (payload: string) => {
-  const session = useSessionStore();
-  const iv: Uint8Array = sodium.randombytes_buf(
-    sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
-  );
-  const masterKey = session.masterKey as Uint8Array;
-  const data: Uint8Array = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
-    payload,
-    null,
-    null,
-    iv,
-    masterKey,
-  );
-
-  return {
-    data,
-    iv,
-  };
-};
-const decryptString = (data: Uint8Array, iv: Uint8Array): string => {
-  const session = useSessionStore();
-  const masterKey = session.masterKey as Uint8Array;
-  const payload = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
-    null,
-    data,
-    null,
-    iv,
-    masterKey,
-  );
-  return new TextDecoder().decode(payload);
-};
-
-/**
  * Knots
  */
 
@@ -292,10 +254,21 @@ type KnotMeta = {
   tags: string[]; // free-form
   labels: string[]; // label ids (user_attributes.knots.labels)
   category: string | null; // category id (user_attributes.knots.categories)
+  // In the archive: out of the index (and search) unless asked for; keeps its category and labels
+  archived: boolean;
+  // Checklists (see docs/plans/knot-types.md): ticking moves an item below the unticked ones
+  sortChecked: boolean;
+  // ...and the ticked ones fold under "N checked items" (only with sortChecked)
+  groupChecked: boolean;
 };
 
-// Client-only JSON, encrypted under the master key into knot_attributes.data
-type KnotAttributesData = KnotMeta & { title: string; preview: string };
+// A knot's cover on its card: a thumbnail blob (`id`, WebP) made from its first image
+// (`source`, a blob id), and the thumbnail's size in pixels
+type KnotCover = { id: string; source: string; w: number; h: number };
+
+// Client-only JSON, encrypted under the master key into knot_attributes.data. `title`,
+// `preview` and `cover` come from the knot's content
+type KnotAttributesData = KnotMeta & { title: string; preview: string; cover: KnotCover | null };
 
 // knot_attributes row as returned by the server ([]byte fields base64-encoded)
 type KnotAttributesRow = {
@@ -316,6 +289,9 @@ const DEFAULT_META: KnotMeta = {
   tags: [],
   labels: [],
   category: null,
+  archived: false,
+  sortChecked: false,
+  groupChecked: false,
 };
 
 /**
@@ -332,6 +308,9 @@ const metaOf = (m: KnotMeta): KnotMeta => ({
   tags: [...m.tags],
   labels: [...m.labels],
   category: m.category,
+  archived: m.archived,
+  sortChecked: m.sortChecked,
+  groupChecked: m.sortChecked && m.groupChecked,
 });
 
 const lines = (md: string) => md.split("\n").filter((l) => l.trim());
@@ -388,8 +367,36 @@ const titleOf = (md: string) => {
   return "";
 };
 /**
+ * Adds text to the end of the line a knot's title comes from (see `titleOf`),
+ * in the Markdown itself, so the title shows it everywhere.
+ *
+ * 1. Find the first line where the title appears: the text up to it has a
+ *    title, the text before it doesn't. Code blocks and `:::` lines before it
+ *    are skipped this way.
+ * 2. Add the text at the end of that line.
+ * 3. A knot without a title gets the text as its first line.
+ *
+ * Example: `markTitle("# Groceries\n\n- Eggs", " [COPY]")` gives
+ * "# Groceries [COPY]\n\n- Eggs".
+ *
+ * @param {string} md The knot's Markdown
+ * @param {string} text What to add (with its own leading space)
+ * @returns {string} The Markdown with the text added
+ */
+const markTitle = (md: string, text: string) => {
+  const lines = md.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (!titleOf(lines.slice(0, i + 1).join("\n"))) continue;
+    lines[i] = lines[i]!.replace(/\s*$/, text);
+    return lines.join("\n");
+  }
+  return text.trim() + (md ? `\n\n${md}` : "");
+};
+
+/**
  * The preview on a knot's card: the non-empty lines after the title, at most
- * 300 characters.
+ * 300 characters. Task lists show their unticked items first, then
+ * "+ N checked items" (`checklistsFirst`).
  *
  * Example: "# Groceries\n\n- Eggs\n- Milk" gives "- Eggs\n- Milk".
  *
@@ -397,8 +404,7 @@ const titleOf = (md: string) => {
  * @returns {string} The preview
  */
 const previewOf = (md: string) =>
-  lines(md)
-    .slice(1)
+  checklistsFirst(lines(md).slice(1))
     .join("\n")
     .replace(/^#+\s*/, "")
     .slice(0, 300);
@@ -439,7 +445,8 @@ const open = (data: string, iv: string, key: Uint8Array, ad: string) => {
  * Decrypts a knot's attributes row, and fills in what older rows lack.
  *
  * 1. Decrypt `data` with the master key.
- * 2. Rows from before tags, labels and categories get empty ones.
+ * 2. Rows from before tags, labels, categories, the archive, the checklist
+ *    toggles and covers get empty ones (not archived, toggles off, no cover).
  * 3. Older rows have `pinOrder` (pinned knots only) and no `order`. They get
  *    `order = pinOrder`, or the last-edited time, which is how they were sorted.
  *    The next save of their attributes stores `order`.
@@ -457,6 +464,7 @@ const decryptAttributes = (row: KnotAttributesRow, masterKey: Uint8Array): KnotA
     ...DEFAULT_META,
     title: "",
     preview: "",
+    cover: null,
     ...data,
     tags: data.tags ?? [],
     labels: data.labels ?? [],
@@ -512,6 +520,8 @@ type UserAttributesData = {
     labels: Record<string, KnotLabel>;
     categories: Record<string, KnotCategory>;
   };
+  // The DaisyUI theme the user picked; null: the app's default (VITE_DEFAULT_THEME)
+  theme: string | null;
 };
 
 // user_attributes row as returned by the server ([]byte fields base64-encoded)
@@ -524,7 +534,10 @@ type UserAttributesRow = {
   updated_at: string;
 };
 
-const emptyUserAttributes = (): UserAttributesData => ({ knots: { labels: {}, categories: {} } });
+const emptyUserAttributes = (): UserAttributesData => ({
+  knots: { labels: {}, categories: {} },
+  theme: null,
+});
 
 /**
  * Decrypts the user attributes row. Fields that an older client didn't write
@@ -543,7 +556,7 @@ const decryptUserAttributes = (
     sodium.to_string(open(row.data, row.data_iv, masterKey, "user_attributes")),
   ) as Partial<UserAttributesData>;
   const empty = emptyUserAttributes();
-  return { ...data, knots: { ...empty.knots, ...data.knots } };
+  return { ...data, knots: { ...empty.knots, ...data.knots }, theme: data.theme ?? null };
 };
 
 /**
@@ -560,6 +573,7 @@ const encryptUserAttributes = (data: UserAttributesData, masterKey: Uint8Array) 
 
 export type {
   KnotAttributesData,
+  KnotCover,
   KnotAttributesRow,
   KnotCategory,
   KnotLabel,
@@ -574,15 +588,14 @@ export {
   b64enc_urlsafe,
   decryptAttributes,
   decryptContent,
-  decryptString,
   decryptUserAttributes,
   DEFAULT_META,
   emptyUserAttributes,
-  encryptString,
   encryptUserAttributes,
   generateAuthHash,
   generateMasterSecret,
   generateUserEncryptionData,
+  markTitle,
   metaOf,
   open,
   previewOf,

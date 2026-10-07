@@ -107,3 +107,60 @@ test("54. right-clicking a card opens its menu", async ({ page, api }) => {
   await content.getByRole("button", { name: "Info" }).click();
   await expect(page.locator("dialog[data-knot-info]")).toBeVisible();
 });
+
+test("99. the editor shows the knot's category, labels and tags, and its ⋮ menu changes them", async ({ page, api }) => {
+  await seed(page, api, [{ title: "Dal", tags: ["food"], labels: ["l2"], category: "c2" }]);
+  await card(page, "Dal").locator(".card-title").click();
+  const line = page.locator("[data-editor-taxonomy]");
+  await expect(line).toContainText("Life / Food");
+  await expect(line.locator(".knot-chip")).toHaveText(["Home"]);
+  await expect(line).toContainText("#food");
+
+  await page.getByTitle("More").click();
+  const content = page.locator("[data-knot-menu]");
+  await expect(content.getByRole("button", { name: "Info" })).toHaveCount(0); // not in the editor
+  await content.getByRole("button", { name: "Change labels" }).click();
+  await content.getByRole("checkbox").nth(3).check(); // Work
+  await expect(line.locator(".knot-chip")).toHaveText(["Home", "Work"]);
+
+  // Saved with the knot (on leaving here)
+  await page.getByTitle("Close").last().click();
+  await expect.poll(() => savedAttrs(api, "k1").labels.sort()).toEqual(["l1", "l2"]);
+});
+
+test("101. labels and categories can be renamed, recolored, moved and deleted", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await seed(page, api, [{ title: "Dal", labels: ["l2"], category: "c2" }]);
+  const nav = page.locator("nav[aria-label=Filters]");
+  await nav.getByTitle("Toggle sidebar").click();
+
+  // Labels: rename, a name in use is refused, recolor, delete (asks on the same button)
+  await nav.getByTitle("Edit labels").click();
+  const dialog = page.locator("[data-taxonomy-dialog]");
+  const row = (name: string) => dialog.locator("[data-row]", { has: page.locator(`input[value="${name}"]`) });
+  await row("Home").getByLabel("Name").fill("House");
+  await row("Home").getByLabel("Name").press("Enter");
+  await expect(card(page, "Dal").locator(".knot-chip")).toHaveText(["House"]);
+  await row("Work").getByLabel("Name").fill("house");
+  await row("Work").getByLabel("Name").press("Enter");
+  await expect(page.locator("[data-toast]")).toContainText('already a label "house"');
+  await expect(row("Work").getByLabel("Name")).toHaveValue("Work");
+  await row("House").getByTitle("Color").click();
+  await row("House").getByTitle("success").click();
+  await expect.poll(() => userAttrs(api).knots.labels.l2).toEqual({ name: "House", color: "success" });
+  await row("Ideas").getByTitle("Delete").click();
+  await row("Ideas").getByTitle("Delete it").click();
+  await expect.poll(() => Object.keys(userAttrs(api).knots.labels)).not.toContain("l4");
+  await dialog.getByTitle("Close").click();
+
+  // Categories: move Food to the top, rename it, delete Life
+  await nav.getByTitle("Edit categories").click();
+  await row("Food").getByLabel("Inside").selectOption({ label: "Top level" });
+  await expect(card(page, "Dal").locator("[data-category]")).toHaveText("Food");
+  await row("Food").getByLabel("Name").fill("Meals");
+  await row("Food").getByLabel("Name").press("Enter");
+  await expect(card(page, "Dal").locator("[data-category]")).toHaveText("Meals");
+  await row("Life").getByTitle("Delete").click();
+  await row("Life").getByTitle("Delete it").click();
+  await expect.poll(() => Object.keys(userAttrs(api).knots.categories).sort()).toEqual(["c2", "c3"]);
+});

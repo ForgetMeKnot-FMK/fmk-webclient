@@ -87,7 +87,12 @@ function openMenu(e: MouseEvent) {
       <Icon icon="lucide:check" />
     </span>
     <!-- Condensed, like Keep: long previews, so cards differ in height (masonry) -->
-    <RouterLink :to="`/editor/${card.id}`" class="card-body gap-2 p-6 sm:pb-2" draggable="false">
+    <RouterLink
+      :to="`/editor/${card.id}`"
+      class="card-body gap-2 p-6 sm:pb-2"
+      draggable="false"
+      data-knot-link
+    >
       <KnotCardBody :card="card" />
     </RouterLink>
     <!-- Pin/color/more: on phones, none (select the card instead); with a mouse, shown on hover or focus.

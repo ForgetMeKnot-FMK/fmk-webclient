@@ -1,6 +1,11 @@
 import { editor, expect, newKnot, showMarkdownPreview, test } from "./fixtures";
 
 const cm = (page: import("@playwright/test").Page) => page.locator(".cm-content");
+// Plain mode's text, once it has loaded (it loads the first time it's opened)
+async function plainText(page: import("@playwright/test").Page) {
+  await expect(cm(page)).toBeVisible();
+  return cm(page).locator(".cm-line").allTextContents().then((l) => l.join("\n"));
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/editor");
@@ -272,7 +277,7 @@ test("76. what is written is saved as written: Plain text exactly, and Rich keep
   await page.waitForTimeout(500);
   await page.reload();
   await page.getByRole("tab", { name: /^Plain/ }).click();
-  const md = await cm(page).locator(".cm-line").allTextContents().then((l) => l.join("\n"));
+  const md = await plainText(page);
   for (const kept of ["# Kept!", "**bold**", "++under++", "==marked==", "$x^2$", "- [x] done", "| 1 ", "E = mc^2"])
     expect(md).toContain(kept);
 });
@@ -333,4 +338,122 @@ test("79. the Table button offers sizes; rows include the heading, and the menu 
   await page.getByTitle("Insert table").click();
   await page.mouse.click(1200, 650); // in the editor, away from the menu
   await expect(sizes.first()).toBeHidden();
+});
+
+test("88. single newlines stay line breaks after an edit in Rich, and are saved as plain newlines", async ({ page, api }) => {
+  const written = ["Shopping", "", "Milk", "Eggs", "", "> one", "> two"].join("\n");
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await page.getByRole("button", { name: "VS Code" }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(written);
+
+  // Shown as two lines in Rich, not "Milk Eggs"
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await expect(editor(page).locator("p", { hasText: "Milk" }).locator("br")).toHaveCount(1);
+
+  // An edit in Rich keeps them, as plain newlines (not Markdown's "  \n")
+  await editor(page).locator("p", { hasText: "Shopping" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.knots.size).toBe(1);
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  const md = await plainText(page);
+  expect(md).toContain("Milk\nEggs");
+  expect(md).toMatch(/> one\n> two/);
+  expect(md).not.toMatch(/ {2}$/m);
+});
+
+test("90. Delete in the editor's ⋮ menu asks first, saves what's typed, deletes the knot and goes back", async ({ page, api }) => {
+  const openDelete = async () => {
+    await page.getByTitle("More").click();
+    await page.locator("[data-knot-menu]").getByRole("button", { name: "Delete" }).click();
+  };
+  await openDelete();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/\/editor/);
+
+  await openDelete();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(page).toHaveURL(/\/knots$/);
+  // Typed but not saved yet: saved first, then deleted (nothing is sent to it afterwards)
+  expect(api.summary().filter((c) => !c.startsWith("GET"))).toEqual(["POST /knot", "POST /knot/k1/attr", "DELETE /knot/k1"]);
+  await expect(page.locator(".card")).toHaveCount(0);
+  expect(api.trash.has("k1")).toBe(true);
+});
+
+test("91. Plain mode's line numbers can be turned off: no gutter at all, remembered", async ({ page }) => {
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  const toggle = page.getByTitle("Line numbers");
+  await expect(page.locator(".cm-gutters")).toHaveCount(1);
+  await expect(page.locator(".cm-lineNumbers")).toHaveCount(1);
+  await expect(page.locator(".cm-foldGutter")).toHaveCount(1);
+  await expect(toggle).toHaveClass(/btn-active/);
+
+  await toggle.click();
+  await expect(page.locator(".cm-gutters")).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+  await expect(page.locator(".cm-gutters")).toHaveCount(0);
+  await expect(toggle).not.toHaveClass(/btn-active/);
+
+  await toggle.click();
+  await expect(page.locator(".cm-lineNumbers")).toHaveCount(1);
+});
+
+test.describe("95. touch", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 860 } });
+  test("opening Plain mode doesn't focus it (no keyboard popping up)", async ({ page }) => {
+    await page.getByRole("tab", { name: /^Plain/ }).click();
+    await expect(page.locator(".cm-content")).toBeVisible();
+    expect(await page.evaluate(() => !!document.activeElement?.closest(".cm-editor"))).toBe(false);
+  });
+});
+
+test("96. Plain reaches Rich a moment after typing, and at once when switching back", async ({ page }) => {
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await page.getByRole("button", { name: "VS Code" }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n\nTyped in plain");
+  // Right away: Rich has it (the switch brings it in), not just after the pause
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await expect(editor(page)).toContainText("Typed in plain");
+});
+
+test("97. switching modes keeps the cursor's place", async ({ page }) => {
+  // Rich → Plain: the cursor is at the end of "world"
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await page.getByRole("button", { name: "VS Code" }).click();
+  await page.keyboard.type("!");
+  await expect(page.locator(".cm-line").last()).toHaveText("world!");
+
+  // Plain → Rich: after "Hello"
+  await page.keyboard.press("ControlOrMeta+Home");
+  await page.keyboard.press("End");
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await expect(editor(page)).toBeFocused(); // Tiptap focuses on the next frame
+  await page.keyboard.type("?");
+  await expect(editor(page).locator("p").first()).toHaveText("Hello?");
+});
+
+test("98. an edit in Rich keeps the other blocks as written", async ({ page, api }) => {
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await page.getByRole("button", { name: "VS Code" }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("* star\n* list\n\n__Bold__ text\n\nEdit me");
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await editor(page).locator("p", { hasText: "Edit me" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.knots.size).toBe(1);
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  const md = await plainText(page);
+  // The editor would write "- star" and "**Bold**": only the edited block takes its form
+  expect(md).toBe("* star\n* list\n\n__Bold__ text\n\nEdit me!");
 });

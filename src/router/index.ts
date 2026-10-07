@@ -7,8 +7,18 @@ const router = createRouter({
   routes: [
     { path: "/", redirect: "/home" },
     { path: "/home", name: "home", component: () => import("@/pages/HomeView.vue") },
-    { path: "/login", name: "login", component: () => import("@/pages/LoginView.vue") },
-    { path: "/register", name: "register", component: () => import("@/pages/RegisterView.vue") },
+    {
+      path: "/login",
+      name: "login",
+      component: () => import("@/pages/LoginView.vue"),
+      meta: { guestOnly: true },
+    },
+    {
+      path: "/register",
+      name: "register",
+      component: () => import("@/pages/RegisterView.vue"),
+      meta: { guestOnly: true },
+    },
     {
       path: "/knots",
       name: "knots",
@@ -35,9 +45,15 @@ import { useSessionStore } from "@/stores/session";
 installViewTransitions(router); // after createRouter(...)
 
 // after createRouter(...):
+// Logged out: pages that need a login go to it. Logged in: the guest pages (login, register)
+// go on to where the login would have gone
 router.beforeEach((to) => {
-  if (to.meta.requiresAuth && !useSessionStore().isLoggedIn) {
+  const loggedIn = useSessionStore().isLoggedIn;
+  if (to.meta.requiresAuth && !loggedIn) {
     return { path: "/login", query: { redirect: to.fullPath } };
+  }
+  if (to.meta.guestOnly && loggedIn) {
+    return typeof to.query.redirect === "string" ? to.query.redirect : "/knots";
   }
 });
 

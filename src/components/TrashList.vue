@@ -4,6 +4,7 @@ import { cardColorClass } from "@/lib/FMK/colors";
 import VirtualMasonry from "@/components/VirtualMasonry.vue";
 import { useMasonryColumns } from "@/lib/masonry";
 import { useKnotsStore, type KnotCardData } from "@/stores/knots";
+import { useToastsStore } from "@/stores/toasts";
 import { Icon } from "@iconify/vue/offline";
 import { onMounted, ref, useTemplateRef } from "vue";
 
@@ -14,7 +15,9 @@ const area = useTemplateRef<HTMLElement>("area");
 const layout = useMasonryColumns(area);
 const items = ref<KnotCardData[]>([]);
 const loading = ref(true);
+// Only when the trash couldn't load: a failed restore shows a toast
 const error = ref("");
+const toasts = useToastsStore();
 
 onMounted(async () => {
   try {
@@ -31,7 +34,7 @@ async function restore(id: string) {
     await knots.restoreKnot(id);
     items.value = items.value.filter((k) => k.id !== id);
   } catch {
-    error.value = "Couldn't restore that knot.";
+    toasts.error("Couldn't restore that knot.");
   }
 }
 </script>

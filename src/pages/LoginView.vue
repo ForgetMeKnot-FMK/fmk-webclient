@@ -12,9 +12,6 @@ import { useRoute, useRouter } from "vue-router";
 const session = useSessionStore();
 const route = useRoute();
 const router = useRouter();
-// Already logged in: nothing to do here
-if (session.isLoggedIn) router.push((route.query.redirect as string) ?? "/knots");
-
 // Filled in when coming from a new registration (?username=)
 const username = ref(typeof route.query.username === "string" ? route.query.username : "");
 const password = ref("");
@@ -97,7 +94,7 @@ async function login() {
             title="At least 8 characters, including a number and a lowercase letter"
           />
           <p class="validator-hint hidden">
-            At least 8 characters, including a number, a lowercase and an uppercase letter
+            At least 8 characters, including a number and a lowercase letter
           </p>
           <label class="label mt-2">
             <input v-model="remember" type="checkbox" class="checkbox checkbox-sm" />

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
+import KnotCover from "@/components/KnotCover.vue";
 import { renderPreview } from "@/lib/markdownPreview";
 import type { KnotAttributesData } from "@/lib/FMK/crypto";
 import { Icon } from "@iconify/vue/offline";
 import { computed } from "vue";
+import { useRoute } from "vue-router";
 
 // What a card shows: category, title, preview, tags and label chips. The parent's card-body
 // lays them out (several root elements, so its gap applies to each)
@@ -15,9 +17,18 @@ const { labelsOf, categoryPath } = useTaxonomy();
 const labels = computed(() => labelsOf(props.card.labels));
 const category = computed(() => categoryPath(props.card.category).join(" / "));
 const previewHtml = computed(() => renderPreview(props.card.preview));
+// Marked as archived where other knots show too (a search with archived knots); not in the
+// archive itself, where every card is
+const route = useRoute();
+const archivedMark = computed(() => props.card.archived && route.query.archive !== "1");
 </script>
 
 <template>
+  <!-- Full width: out to the card's edges (its body's padding is p-6) -->
+  <KnotCover v-if="card.cover" :cover="card.cover" class="-mx-6 -mt-6 mb-1" />
+  <p v-if="archivedMark" class="flex items-center gap-1 text-xs text-base-content/50" data-archived>
+    <Icon icon="lucide:archive" class="shrink-0" /> Archived
+  </p>
   <p v-if="category" class="flex items-center gap-1 text-xs text-base-content/50" data-category>
     <Icon icon="lucide:folder" class="shrink-0" />
     <span class="truncate">{{ category }}</span>

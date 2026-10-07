@@ -5,9 +5,16 @@ import { Icon } from "@iconify/vue/offline";
 
 const meta = defineModel<KnotMeta>("meta", { required: true });
 
-// Pinning or unpinning puts the knot on top of its new section
+// Pinning or unpinning puts the knot on top of its new section. Pinning an archived knot takes it
+// out of the archive (like Keep)
 function togglePin() {
-  meta.value = { ...meta.value, pinned: !meta.value.pinned, order: Date.now() };
+  const pinned = !meta.value.pinned;
+  meta.value = {
+    ...meta.value,
+    pinned,
+    order: Date.now(),
+    archived: pinned ? false : meta.value.archived,
+  };
 }
 
 function setColor(color: string | null) {

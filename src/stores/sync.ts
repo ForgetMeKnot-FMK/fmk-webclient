@@ -143,9 +143,10 @@ export const useSyncStore = defineStore("sync", () => {
     else pull().catch(() => {}); // tried again on the next focus
   }
 
-  // Coming back to the tab: catch up with the other devices
+  // Coming back to the tab: catch up with the other devices and tabs. Also on a page that hasn't
+  // synced yet (the editor, opened by its URL): its first pull starts from the kept index
   function refresh() {
-    if (revision.value === null || !session.isLoggedIn) return;
+    if (!session.isLoggedIn || !session.masterKey) return;
     pull().catch(() => {});
   }
   useEventListener(window, "focus", refresh);

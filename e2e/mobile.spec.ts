@@ -76,7 +76,7 @@ test("33. phones: no index header; a floating + opens the new-knot menu", async 
   await page.goto("/knots");
   await expect(card(page, "Alpha")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Knots" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "New knot" })).toBeHidden();
+  await expect(page.locator("[data-new-knot-menu]")).toBeHidden();
 
   const text = page.getByRole("button", { name: "Text" });
   await expect(text).toHaveCount(0); // closed menu: hidden from users and screen readers
@@ -97,8 +97,8 @@ test("33. phones: no index header; a floating + opens the new-knot menu", async 
 
   await page.setViewportSize({ width: 1000, height: 700 }); // desktop: header, no floating button
   await page.goto("/knots");
-  await expect(page.getByRole("link", { name: "New knot" })).toBeVisible();
-  await expect(page.locator("[title='New knot']:not(a)")).toBeHidden();
+  await expect(page.locator("[data-new-knot-menu]")).toBeVisible();
+  await expect(page.locator("[title='New knot']")).toBeHidden();
 });
 
 // Same behavior on any touch screen: the input decides, not the screen size
@@ -111,8 +111,8 @@ for (const [device, viewport] of [
 
     test("no link menu, select first (with a buzz), then drag ends the selection", async ({ page, api }) => {
       await page.addInitScript(() => {
-        (window as any).__buzzes = 0;
-        navigator.vibrate = () => ((window as any).__buzzes++, true);
+        window.__buzzes = 0;
+        navigator.vibrate = () => (window.__buzzes++, true);
       });
       for (const n of ["Alpha", "Beta", "Gamma"]) await newKnot(page, api, `${n}\nbody of ${n}`);
       await page.goto("/knots");
@@ -122,8 +122,8 @@ for (const [device, viewport] of [
       await expect.poll(titles).toEqual(["Gamma", "Beta", "Alpha"]);
       // Record whether the browser's own long-press menu would have opened
       await page.evaluate(() => {
-        (window as any).__menus = 0;
-        document.addEventListener("contextmenu", (e) => !e.defaultPrevented && (window as any).__menus++);
+        window.__menus = 0;
+        document.addEventListener("contextmenu", (e) => !e.defaultPrevented && window.__menus++);
       });
 
       // Real touch events (with their pointer events), held without moving
@@ -143,8 +143,8 @@ for (const [device, viewport] of [
       // What Android sends while a finger holds a link (headless Chrome doesn't send it by itself)
       await card(page, "Gamma").locator("a").dispatchEvent("contextmenu");
       await touch("touchEnd");
-      expect(await page.evaluate(() => (window as any).__menus)).toBe(0);
-      expect(await page.evaluate(() => (window as any).__buzzes)).toBe(1);
+      expect(await page.evaluate(() => window.__menus)).toBe(0);
+      expect(await page.evaluate(() => window.__buzzes)).toBe(1);
       await expect(bar).toContainText("1 selected");
       expect(await center("Gamma")).toEqual([gx, gy]); // the selection bar doesn't push the cards
       await expect(page).toHaveURL(/\/knots$/);
@@ -156,7 +156,7 @@ for (const [device, viewport] of [
       await touch("touchStart", bx, by);
       await touch("touchEnd");
       await expect(bar).toContainText("2 selected");
-      expect(await page.evaluate(() => (window as any).__buzzes)).toBe(1); // taps don't buzz
+      expect(await page.evaluate(() => window.__buzzes)).toBe(1); // taps don't buzz
 
       // Hold, then move: selects at first, then drags and ends the selection
       api.reset();

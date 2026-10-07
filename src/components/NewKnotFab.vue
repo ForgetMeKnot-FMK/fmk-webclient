@@ -1,12 +1,19 @@
 <script setup lang="ts">
+import { useNewKnotStore } from "@/stores/newKnot";
 import { Icon } from "@iconify/vue/offline";
 import { onKeyStroke } from "@vueuse/core";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 
 // Phones only: a floating "new knot" button, like Google Keep's. The + turns into an ×,
-// the screen dims, and the knot types pop up above it, nearest first.
-const items = [{ label: "Text", icon: "lucide:type", to: "/editor" }];
+// the screen dims, and the knot types pop up above it, nearest first. Image is a file picker
+// (the camera or the gallery): the editor opens with the picked images
+const items = [
+  { label: "Image", icon: "lucide:image", to: null },
+  { label: "Checklist", icon: "lucide:list-checks", to: "/editor?type=checklist" },
+  { label: "Text", icon: "lucide:type", to: "/editor" },
+];
+const newKnot = useNewKnotStore();
 
 const open = ref(false);
 const router = useRouter();
@@ -15,6 +22,16 @@ onKeyStroke("Escape", () => (open.value = false));
 function pick(to: string) {
   open.value = false;
   router.push(to);
+}
+
+function picked(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  open.value = false;
+  if (!files.length) return;
+  newKnot.images = files;
+  void router.push("/editor?type=image");
 }
 </script>
 
@@ -37,12 +54,18 @@ function pick(to: string) {
           :style="{ transitionDelay: open ? `${(items.length - 1 - i) * 40}ms` : '0ms' }"
         >
           <button
+            v-if="item.to"
             class="btn h-12 gap-3 rounded-full border-0 bg-base-200 pr-5 pl-4 shadow-md"
             @click="pick(item.to)"
           >
             <Icon :icon="item.icon" class="text-lg" />
             {{ item.label }}
           </button>
+          <label v-else class="btn h-12 gap-3 rounded-full border-0 bg-base-200 pr-5 pl-4 shadow-md">
+            <Icon :icon="item.icon" class="text-lg" />
+            {{ item.label }}
+            <input type="file" accept="image/*" multiple class="hidden" data-new-image @change="picked" />
+          </label>
         </li>
       </ul>
       <button

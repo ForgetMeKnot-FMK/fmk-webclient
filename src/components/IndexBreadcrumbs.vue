@@ -14,8 +14,9 @@ const { categories, labels } = useTaxonomy();
 
 const crumbs = computed((): Crumb[] => {
   const all: Crumb = { label: "All knots", icon: "lucide:layout-grid", query: {} };
-  const { category, label, tag, trash } = route.query;
+  const { category, label, tag, trash, archive } = route.query;
   if (trash === "1") return [all, { label: "Trash", icon: "lucide:trash-2" }];
+  if (archive === "1") return [all, { label: "Archive", icon: "lucide:archive" }];
   if (category === "none") return [all, { label: "Uncategorized", icon: "lucide:folder-x" }];
   if (typeof category === "string") {
     // From the top category down to this one, each a link

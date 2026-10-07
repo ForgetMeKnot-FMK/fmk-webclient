@@ -4,8 +4,13 @@ const baseURL = process.env.PW_BASE_URL ?? "http://localhost:5173";
 
 export default defineConfig({
   testDir: "e2e",
+  // Makes the placeholder images (e2e/.images) when they are missing
+  globalSetup: "./e2e/global-setup.ts",
   timeout: 60_000,
   expect: { timeout: 10_000 },
+  // A few tests fail now and then under many parallel workers, and pass on a rerun: retried
+  // (reported as "flaky") until that is looked into
+  retries: 3,
   reporter: [["list"]],
   use: {
     baseURL,

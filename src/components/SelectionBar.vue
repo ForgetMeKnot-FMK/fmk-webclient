@@ -3,11 +3,12 @@ import ColorPicker from "@/components/ColorPicker.vue";
 import { Icon } from "@iconify/vue/offline";
 import { useTemplateRef } from "vue";
 
-defineProps<{ count: number; allPinned: boolean }>();
+defineProps<{ count: number; allPinned: boolean; allArchived: boolean }>();
 const emit = defineEmits<{
   clear: [];
   pin: [pinned: boolean];
   color: [color: string | null];
+  archive: [archived: boolean];
   delete: [];
   organize: [];
 }>();
@@ -49,6 +50,15 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
       </div>
       <ColorPicker @pick="emit('color', $event)" />
     </div>
+
+    <button
+      class="btn btn-ghost btn-sm text-soft"
+      :title="allArchived ? 'Unarchive' : 'Archive'"
+      @click="emit('archive', !allArchived)"
+    >
+      <Icon :icon="allArchived ? 'lucide:archive-restore' : 'lucide:archive'" />
+      <span class="hidden sm:inline">{{ allArchived ? "Unarchive" : "Archive" }}</span>
+    </button>
 
     <button
       class="btn btn-ghost btn-sm text-error"

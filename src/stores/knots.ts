@@ -3,18 +3,28 @@ import { api } from "@/lib/FMK/api";
 import {
   decryptAttributes,
   decryptContent,
+  previewOf,
   seal,
+  titleOf,
   unwrapKnotKey,
   type KnotAttributesData,
   type KnotAttributesRow,
+  type KnotCover,
   metaOf,
   type KnotMeta,
 } from "@/lib/FMK/crypto";
-import { isLocalId, useOutboxStore } from "@/stores/outbox";
+import {
+  isLocalId,
+  newLocalId,
+  useOutboxStore,
+  type KnotAttributesWriteResult,
+} from "@/stores/outbox";
 import { useSessionStore } from "@/stores/session";
 import { useSyncStore, type SyncResponse } from "@/stores/sync";
 import type { Knot } from "@/types/globals";
+import { knotBlobIds } from "@/lib/knotImages";
 import { LRUCache } from "lru-cache";
+import sodium from "libsodium-wrappers-sumo";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
@@ -41,6 +51,9 @@ export const useKnotsStore = defineStore("knots", () => {
   const loaded = ref(false);
   const unreadable = ref(0);
   const unreadableIds = new Set<string>();
+  // The knots whose content the last sync found changed (by this or another device). An editor
+  // open on one of them checks whether another device saved it
+  const changed = ref<{ ids: string[] }>({ ids: [] });
 
   // Saves still in flight from an editor that was just left
   const pending = new Set<Promise<unknown>>();
@@ -97,6 +110,7 @@ export const useKnotsStore = defineStore("knots", () => {
       unreadableIds.delete(id);
     }
     for (const id of res.knots) opened.delete(id);
+    if (res.knots.length) changed.value = { ids: res.knots };
     cards.value = [...byId.values()];
     unreadable.value = unreadableIds.size;
     loaded.value = true;
@@ -133,7 +147,12 @@ export const useKnotsStore = defineStore("knots", () => {
     const previous = metaOf(card);
     Object.assign(card, metaOf(meta));
     try {
-      const json = JSON.stringify({ ...metaOf(card), title: card.title, preview: card.preview });
+      const json = JSON.stringify({
+        ...metaOf(card),
+        title: card.title,
+        preview: card.preview,
+        cover: card.cover,
+      });
       const { data, iv } = seal(json, masterKey(), "knot_attributes");
       // Offline, the change waits in the outbox, and the card keeps it
       await useOutboxStore().write({
@@ -148,6 +167,68 @@ export const useKnotsStore = defineStore("knots", () => {
       Object.assign(card, previous);
       throw e;
     }
+  }
+
+  /**
+   * Makes a new knot without the editor (the starter knots), as autosave does
+   * for a new one.
+   *
+   * 1. A new knot key seals the content and the title; the master key wraps
+   *    the key.
+   * 2. Create the knot, then its attributes. Offline, both wait in the outbox
+   *    (the knot has a local id until then).
+   * 3. Its card goes on the index.
+   *
+   * @param {string} markdown The knot's Markdown
+   * @param {KnotMeta} meta Its pin, color, order, labels, category and tags
+   * @param {KnotCover | null} [cover] Its cover (a copy keeps the original's)
+   * @returns {Promise<string>} The knot's id (a local one while it waits)
+   * @throws {Error} If the server refuses it
+   */
+  async function createKnot(markdown: string, meta: KnotMeta, cover: KnotCover | null = null) {
+    const key = masterKey();
+    const knotKey = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
+    const content = seal(markdown, knotKey, "content");
+    const title = seal(titleOf(markdown), knotKey, "title");
+    const wrapped = seal(knotKey, key, "knot_key");
+    const outbox = useOutboxStore();
+    const localId = newLocalId();
+    const made = await outbox.write<Knot>({
+      kind: "knot",
+      knotId: localId,
+      create: true,
+      body: {
+        encrypted_content: content.data,
+        encrypted_content_iv: content.iv,
+        encrypted_title: title.data,
+        encrypted_title_iv: title.iv,
+        wrapped_knot_key: wrapped.data,
+        wrapped_knot_key_iv: wrapped.iv,
+        blob_ids: knotBlobIds(markdown, cover),
+      },
+    });
+    // Queued: the knot keeps its local id until the server has it
+    const id = made.sent ? made.response.id : localId;
+    const attrs = {
+      ...metaOf(meta),
+      title: titleOf(markdown),
+      preview: previewOf(markdown),
+      cover,
+    };
+    const sealed = seal(JSON.stringify(attrs), key, "knot_attributes");
+    const written = await outbox.write<KnotAttributesWriteResult>({
+      kind: "attrs",
+      knotId: id,
+      create: true,
+      body: { data: sealed.data, data_iv: sealed.iv },
+    });
+    upsertCard({
+      ...attrs,
+      id,
+      updatedAt: Date.now(),
+      revision: written.sent ? written.response.revision : undefined,
+    });
+    return id;
   }
 
   // --- Opened knots (decrypted content), for instant opening ---
@@ -170,7 +251,12 @@ export const useKnotsStore = defineStore("knots", () => {
       const knot = await useOutboxStore().localKnot(id);
       const knotKey = unwrapKnotKey(knot, key);
       const card = cards.value.find((c) => c.id === id);
-      const initial = { doc: knot, knotKey, meta: card ? metaOf(card) : null };
+      const initial = {
+        doc: knot,
+        knotKey,
+        meta: card ? metaOf(card) : null,
+        cover: card?.cover ?? null,
+      };
       return { markdown: decryptContent(knot, knotKey), initial };
     }
     const [knot, attrs] = await Promise.all([
@@ -178,9 +264,12 @@ export const useKnotsStore = defineStore("knots", () => {
       api.get<KnotAttributesRow>(`/knot/${id}/attr`).catch(() => null), // may not exist yet
     ]);
     const knotKey = unwrapKnotKey(knot, key);
-    let meta: KnotMeta | null = null;
-    if (attrs) meta = metaOf(decryptAttributes(attrs, key));
-    return { markdown: decryptContent(knot, knotKey), initial: { doc: knot, knotKey, meta } };
+    const data = attrs ? decryptAttributes(attrs, key) : null;
+    const meta: KnotMeta | null = data ? metaOf(data) : null;
+    return {
+      markdown: decryptContent(knot, knotKey),
+      initial: { doc: knot, knotKey, meta, cover: data?.cover ?? null },
+    };
   }
 
   /**
@@ -295,6 +384,8 @@ export const useKnotsStore = defineStore("knots", () => {
   }
 
   const cached = (id: string) => opened.get(id);
+  // Drops the opened copy, so the next open fetches the knot again
+  const forget = (id: string) => opened.delete(id);
   const remember = (id: string, knot: OpenedKnot) => opened.set(id, knot);
 
   function clear() {
@@ -303,6 +394,7 @@ export const useKnotsStore = defineStore("knots", () => {
     loaded.value = false;
     unreadable.value = 0;
     unreadableIds.clear();
+    changed.value = { ids: [] };
     opened.clear();
     inflight.clear();
   }
@@ -311,10 +403,12 @@ export const useKnotsStore = defineStore("knots", () => {
     cards,
     loaded,
     unreadable,
+    changed,
     activeId,
     settle,
     applySync,
     upsertCard,
+    createKnot,
     track,
     saveMeta,
     deleteKnots,
@@ -322,6 +416,7 @@ export const useKnotsStore = defineStore("knots", () => {
     restoreKnot,
     prefetch,
     cached,
+    forget,
     remember,
     rename,
     clear,

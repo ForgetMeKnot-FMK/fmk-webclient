@@ -36,7 +36,7 @@ test("52. search: Ctrl+K, #tags, plain words (also tags), category and label", a
   await expectTitles(page, ["Lunch", "Dal", "Piranesi", "Loose"]);
 
   // Narrow to a category (with its subcategories), then a label
-  await bar.getByTitle("Search in a category or label").click();
+  await bar.getByTitle(/Search in a category/).click();
   await bar.getByLabel("Category").selectOption({ label: "Life" });
   await expectTitles(page, ["Lunch", "Dal"]);
   await bar.getByLabel("Label").selectOption({ label: "Work" });
@@ -91,7 +91,7 @@ test("56. search with 200 knots: typing stays quick, with placeholders until the
   expect((await styleMs()) - before).toBeLessThan(150);
   // Note 1, Note 10-19, Note 100-199: every rendered card matches, and the last one is reachable
   const titles = page.locator(".card .card-title");
-  await expect.poll(async () => (await titles.allInnerTexts()).every((t) => /^Note 1/.test(t))).toBe(true);
+  await expect.poll(async () => (await titles.allInnerTexts()).every((t) => t.startsWith("Note 1"))).toBe(true);
   await page.locator(".drawer-content").evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(page.locator(".card", { hasText: "Note 199" })).toBeVisible();
   // No keystroke took more than a few frames (it used to wait for the whole grid)

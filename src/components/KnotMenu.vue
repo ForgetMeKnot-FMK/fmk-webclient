@@ -7,8 +7,10 @@ import { Icon } from "@iconify/vue/offline";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
 
 // The card's "more" menu: labels, category and tags right in the menu (like Keep's
-// "Add label"), and Info, which opens the details dialog
+// "Add label"), Archive, and Info, which opens the details dialog (left out with `noInfo`, in
+// the editor)
 const meta = defineModel<KnotMeta>("meta", { required: true });
+const { noInfo = false } = defineProps<{ noInfo?: boolean }>();
 const emit = defineEmits<{ info: [] }>();
 
 type Panel = "menu" | "labels" | "category" | "tags";
@@ -48,6 +50,13 @@ function openInfo() {
   emit("info");
 }
 
+// Archiving (or taking out of the archive) unpins, and puts the knot on top of its new list. The
+// category, labels and tags stay
+function toggleArchive() {
+  (document.activeElement as HTMLElement | null)?.blur(); // closes the menu
+  meta.value = { ...meta.value, archived: !meta.value.archived, pinned: false, order: Date.now() };
+}
+
 const titles: Record<Exclude<Panel, "menu">, string> = {
   labels: "Label note",
   category: "Category",
@@ -77,8 +86,16 @@ const titles: Record<Exclude<Panel, "menu">, string> = {
           <button @click="show('tags')"><Icon icon="lucide:hash" /> Edit tags</button>
         </li>
         <li>
+          <button @click="toggleArchive">
+            <template v-if="meta.archived"><Icon icon="lucide:archive-restore" /> Unarchive</template>
+            <template v-else><Icon icon="lucide:archive" /> Archive</template>
+          </button>
+        </li>
+        <li v-if="!noInfo">
           <button @click="openInfo"><Icon icon="lucide:info" /> Info</button>
         </li>
+        <!-- More entries from where the menu is used (the editor's Delete) -->
+        <slot />
       </ul>
       <div v-else class="flex flex-col gap-2">
         <div class="flex items-center gap-1">

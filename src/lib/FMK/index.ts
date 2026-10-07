@@ -18,8 +18,6 @@ const FMK = {
     generateMasterSecret: crypto.generateMasterSecret,
     generateAuthHash: crypto.generateAuthHash,
     generateUserEncryptionData: crypto.generateUserEncryptionData,
-    encryptString: crypto.encryptString,
-    decryptString: crypto.decryptString,
     seal: crypto.seal,
     open: crypto.open,
     decryptAttributes: crypto.decryptAttributes,
