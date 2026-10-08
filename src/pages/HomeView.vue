@@ -29,10 +29,10 @@ const points = [
   <div class="h-full overflow-auto">
     <div class="hero min-h-full py-10">
       <div class="hero-content max-w-3xl flex-col gap-8 text-center">
-        <KnotLoader class="text-primary" :height="56" />
+        <KnotLoader class="text-base-content" :height="56" />
         <div class="flex flex-col gap-3">
           <h1 class="logo text-5xl">ForgetMeKnot</h1>
-          <p class="text-lg text-base-content/70">Notes that stay tied to you.</p>
+          <p class="text-lg text-soft">Notes that stay tied to you.</p>
         </div>
         <div class="flex flex-wrap justify-center gap-2">
           <template v-if="session.isLoggedIn">
@@ -47,9 +47,11 @@ const points = [
         <div class="grid gap-4 text-left sm:grid-cols-3">
           <div v-for="p in points" :key="p.title" class="card card-border bg-base-100">
             <div class="card-body gap-2 p-5">
-              <Icon :icon="p.icon" class="size-6 text-primary" />
+              <span class="w-fit rounded-field bg-primary p-2 text-primary-content">
+                <Icon :icon="p.icon" class="size-5" />
+              </span>
               <h2 class="card-title text-base">{{ p.title }}</h2>
-              <p class="text-sm text-base-content/70">{{ p.text }}</p>
+              <p class="text-sm text-soft">{{ p.text }}</p>
             </div>
           </div>
         </div>

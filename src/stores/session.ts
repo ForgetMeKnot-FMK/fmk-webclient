@@ -10,7 +10,7 @@ const MASTER_KEY = "masterKey";
 const KEY_CHANNEL = "fmk-session";
 const KEY_WAIT_MS = 500;
 // Secure (sent over HTTPS only) whenever the app itself is on HTTPS. Over plain HTTP (the dev
-// server on a LAN or Tailscale address, e2e tests) a Secure cookie couldn't be set at all
+// server on a LAN address, e2e tests) a Secure cookie couldn't be set at all
 const COOKIE_OPTIONS = {
   path: "/",
   secure: window.location.protocol === "https:",

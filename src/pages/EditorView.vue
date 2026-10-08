@@ -13,8 +13,12 @@ const knots = useKnotsStore();
 // /editor = new knot, /editor/:id = existing knot
 const knotId = computed(() => route.params.id as string | undefined);
 
-// How a new knot starts (?type=checklist, or ?type=image with the picked images)
-type Start = { type: "checklist" } | { type: "image"; files: File[] };
+// How a new knot starts (?type=checklist, ?type=image with the picked images, or
+// ?type=shared with what another app shared)
+type Start =
+  | { type: "checklist" }
+  | { type: "image"; files: File[] }
+  | { type: "shared"; markdown: string; files: File[] };
 const state = ref<{ markdown: string; initial?: OpenedKnot["initial"]; start?: Start } | null>(
   null,
 );
@@ -24,6 +28,10 @@ function startOf(type: unknown): Start | undefined {
   if (type === "image") {
     const files = newKnot.take();
     return files.length ? { type: "image", files } : undefined;
+  }
+  if (type === "shared") {
+    const share = newKnot.takeShared();
+    return share ? { type: "shared", ...share } : undefined;
   }
 }
 const error = ref("");

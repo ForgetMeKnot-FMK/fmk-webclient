@@ -185,6 +185,32 @@ export class MockApi {
       this.loggedOut = true;
       return route.fulfill({ status: 204, headers: CORS });
     }
+    // Like the server: the current password's hash must match (403, not 401: that would end the
+    // session); the new hash, KDF settings and keys replace the old ones, and the other sessions end
+    if (key === "PUT /user/password") {
+      if (body!.current_auth_hash !== this.auth.authHash) return json({ message: "The current password is wrong" }, 403);
+      const pub = sodium.from_base64(body!.pub_key_x25519 as string, sodium.base64_variants.ORIGINAL);
+      this.auth = {
+        authHash: body!.authHash as string,
+        prelogin: {
+          kdf_salt: body!.kdf_salt as string,
+          kdf_iterations: sodium.crypto_pwhash_OPSLIMIT_MODERATE,
+          kdf_mem_kib: sodium.crypto_pwhash_MEMLIMIT_MODERATE,
+          kdf_algo: sodium.crypto_pwhash_ALG_ARGON2ID13,
+        },
+        login: {
+          encrypted_master_key: body!.encrypted_master_key as string,
+          encrypted_master_key_iv: body!.encrypted_master_key_iv as string,
+          encrypted_priv_key: body!.encrypted_priv_key as string,
+          encrypted_priv_key_iv: body!.encrypted_priv_key_iv as string,
+          pub_key_x25519: body!.pub_key_x25519 as string,
+          sealed_session_id: b64(sodium.crypto_box_seal(sodium.randombytes_buf(32), pub)),
+        },
+      };
+      const ended = this.sessions.filter((x) => !x.current).length;
+      this.sessions = this.sessions.filter((x) => x.current);
+      return json({ ended });
+    }
     if (key === "POST /register") return this.registerFails ? json({ message: "taken" }, 500) : json({ id: "u1" }, 201);
     // Blobs: like the server (see fmk-api handler_blob.go)
     if (key === "GET /blob/quota") return json(this.quota);

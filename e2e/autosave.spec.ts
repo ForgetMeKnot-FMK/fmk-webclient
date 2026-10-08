@@ -55,39 +55,88 @@ test("8. autosave triggers and redundancy check", async ({ page, api }) => {
   }
 });
 
+// The page's own time (with the controlled clock, see `pauseClock`)
+const pageNow = (page: Page) => page.evaluate(() => Date.now());
+
+/**
+ * Takes over the page's timers from here: they only run when the test moves the clock
+ * (`page.clock.runFor`), so timings don't depend on how busy the machine is. The clock must be
+ * installed before the page loads (`page.clock.install()`).
+ *
+ * 1. Stop the clock, then run it `ms` forward: each timer runs at its own time. (Jumping
+ *    there with `pauseAt` would run them all at the end time, so a throttle would take the
+ *    setup's last save as just now.)
+ * 2. Wait until the saves they started have reached the mock API.
+ *
+ * @param {Page} page The page
+ * @param {MockApi} api The mock API
+ * @param {number} ms How far to run first
+ * @returns {Promise<void>} Resolves once paused and settled
+ */
+async function pauseClock(page: Page, api: import("./mock-api").MockApi, ms: number) {
+  await page.clock.pauseAt((await pageNow(page)) + 50);
+  await page.clock.runFor(ms);
+  await settled(page, api);
+}
+
+// Until no request has reached the mock API for 300 ms: a save is two (the knot, its attributes)
+async function settled(page: Page, api: import("./mock-api").MockApi) {
+  await expect.poll(async () => {
+    const before = api.calls.length;
+    await page.waitForTimeout(300);
+    return api.calls.length === before;
+  }).toBe(true);
+}
+
+// No save reaches the mock API within a short real-time wait (a save started would be quick)
+async function noSave(page: Page, api: import("./mock-api").MockApi) {
+  await page.waitForTimeout(300);
+  expect(saves(api)).toBe(0);
+}
+
 test("9. typing defers the autosave; 2s after the last key it saves at once", async ({ page, api }) => {
-  test.setTimeout(90_000);
+  await page.clock.install();
   await newKnot(page, api, "Debounce\nbody");
   await typeInEditor(page, " ");
-  await page.waitForTimeout(6_000); // past the first save after typing
+  await pauseClock(page, api, 6_000); // past the first save after typing
   api.reset();
-  let stoppedAt = 0;
+  // ~12 s of typing, a key every half second: never saved meanwhile
   for (let i = 0; i < 24; i++) {
     await page.keyboard.type("x");
-    stoppedAt = Date.now(); // the last key
-    await page.waitForTimeout(500); // ~12s of typing: never saved meanwhile
+    await page.clock.runFor(500);
   }
-  expect(saves(api)).toBe(0);
-  await expect.poll(() => saves(api), { timeout: 6_000, intervals: [100] }).toBeGreaterThan(0);
-  const after = Date.now() - stoppedAt;
-  expect(after).toBeGreaterThan(1_800);
-  expect(after).toBeLessThan(3_500);
+  await noSave(page, api);
+  // 2 s after the last key: 1.9 s isn't enough, 2.1 s is
+  await page.clock.runFor(1_400);
+  await noSave(page, api);
+  await page.clock.runFor(200);
+  await expect.poll(() => saves(api)).toBeGreaterThan(0);
 });
 
 test("69. saves after typing are throttled: one too soon after the last waits for the clock", async ({ page, api }) => {
-  test.setTimeout(90_000);
+  await page.clock.install();
   await newKnot(page, api, "Throttle\nbody");
-  await page.waitForTimeout(6_000);
+  await pauseClock(page, api, 6_000);
   await typeInEditor(page, " a");
   api.reset();
-  await expect.poll(() => saves(api), { timeout: 4_000, intervals: [100] }).toBeGreaterThan(0); // ~2s
-  const firstAt = Date.now();
+  await page.clock.runFor(2_100); // 2 s after typing
+  await expect.poll(() => saves(api)).toBeGreaterThan(0);
+  const firstAt = await pageNow(page);
+  await settled(page, api);
   api.reset();
-  await typeInEditor(page, " b"); // stops again right away: 2s later is still within 5s
-  await page.waitForTimeout(3_500);
-  expect(saves(api)).toBe(0); // skipped
-  await expect.poll(() => saves(api), { timeout: 15_000 }).toBeGreaterThan(0); // the 10s clock
-  expect(Date.now() - firstAt).toBeGreaterThan(9_000);
+
+  await typeInEditor(page, " b"); // stops again right away: its 2 s come within 5 s of the last
+  await page.clock.runFor(3_500);
+  await noSave(page, api); // skipped
+  // The 10 s clock saves instead: step until it does
+  let savedAt = 0;
+  for (let i = 0; i < 30 && !savedAt; i++) {
+    await page.clock.runFor(500);
+    await page.waitForTimeout(50);
+    if (saves(api)) savedAt = await pageNow(page);
+  }
+  expect(savedAt - firstAt).toBeGreaterThan(9_000);
+  expect(savedAt - firstAt).toBeLessThan(13_500);
 });
 
 test("10. POST first, then PUT; a fresh editor POSTs again", async ({ page, api }) => {

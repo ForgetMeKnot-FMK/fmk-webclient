@@ -277,9 +277,9 @@ async function onReorder(list: KnotCardData[], i: number) {
         data-empty-index
       >
         <div class="hero-content flex-col text-center">
-          <KnotLoader class="text-primary" :height="40" />
+          <KnotLoader class="text-base-content" :height="40" />
           <h2 class="text-xl font-semibold">No knots yet</h2>
-          <p class="max-w-sm text-base-content/70">
+          <p class="max-w-sm text-soft">
             Tie your first one, or add a few examples to see what a knot can hold.
           </p>
           <div class="flex flex-wrap justify-center gap-2">
@@ -291,7 +291,7 @@ async function onReorder(list: KnotCardData[], i: number) {
           </div>
         </div>
       </div>
-      <p v-else-if="!loading && !pinned.length && !others.length" class="text-base-content/60">
+      <p v-else-if="!loading && !pinned.length && !others.length" class="text-soft">
         {{ archiveView ? "No archived knots." : "No knots here." }}
       </p>
 
@@ -303,7 +303,7 @@ async function onReorder(list: KnotCardData[], i: number) {
           <SearchSkeleton :grid-style="layout.gridStyle" />
           <div>
             <section v-if="pinned.length" class="mb-6">
-              <h2 class="text-sm font-semibold text-base-content/60 mb-2">Pinned</h2>
+              <h2 class="text-sm font-semibold text-soft mb-2">Pinned</h2>
               <div @click.capture="blockClickAfterDrag">
                 <VirtualMasonry
                   :items="pinned"
@@ -333,7 +333,7 @@ async function onReorder(list: KnotCardData[], i: number) {
             </section>
 
             <section v-if="others.length" class="mb-6">
-              <h2 v-if="pinned.length" class="text-sm font-semibold text-base-content/60 mb-2">
+              <h2 v-if="pinned.length" class="text-sm font-semibold text-soft mb-2">
                 Others
               </h2>
               <div @click.capture="blockClickAfterDrag">
@@ -367,7 +367,7 @@ async function onReorder(list: KnotCardData[], i: number) {
         </div>
       </div>
 
-      <p v-if="knots.unreadable" class="text-sm text-base-content/60">
+      <p v-if="knots.unreadable" class="text-sm text-soft">
         {{ knots.unreadable }} knot(s) couldn't be decrypted.
       </p>
 

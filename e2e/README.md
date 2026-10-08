@@ -32,14 +32,17 @@ bun run test:e2e -g "19\."       # one test by number
 bun run test:e2e --ui            # interactive runner
 ```
 
-`PW_BASE_URL` overrides the app URL (default `http://localhost:5173`).
+The app URL is `PW_BASE_URL` when set, else `DEV_HTTPS_URL` (`.env`) on port
+5173, else `http://localhost:5173`.
 
 ## How it works
 
 - `auth.setup.ts` logs in once through the real login form (`FMK.auth.login`
   against the mock), then saves the cookie + `masterKey` for every other test.
 - Each test gets a fresh, empty mock backend; `api.calls` records every request.
-- Tests 9 and 20 are slow by design (they wait out the real autosave timings).
+- Timing tests control the page's clock (`page.clock`) instead of waiting
+  real time (tests 9 and 69). No test is retried: one that fails now and then
+  is a bug.
 
 ## Assumptions about the app
 

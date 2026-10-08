@@ -16,6 +16,7 @@ const MESSAGES: Record<AuthStep, string> = {
   verify: "Checking it's really you",
   unlock: "Untangling your keys",
   send: "Tying your first knot",
+  save: "Saving your new password",
 };
 const line = reactive(useTypewriter(() => (props.step ? MESSAGES[props.step] : "")));
 
@@ -32,10 +33,10 @@ watch(
 <template>
   <div
     v-if="step"
-    class="flex items-center justify-center gap-2 text-sm text-base-content/70"
+    class="flex items-center justify-center gap-2 text-sm text-soft"
     role="status"
   >
-    <KnotLoader class="text-primary shrink-0" :height="28" />
+    <KnotLoader class="text-base-content shrink-0" :height="28" />
     <!-- Same caret as the editor's title (RichEditor) -->
     <span class="w-52 whitespace-nowrap"
       >{{ line.before

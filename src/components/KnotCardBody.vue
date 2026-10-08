@@ -26,19 +26,19 @@ const archivedMark = computed(() => props.card.archived && route.query.archive !
 <template>
   <!-- Full width: out to the card's edges (its body's padding is p-6) -->
   <KnotCover v-if="card.cover" :cover="card.cover" class="-mx-6 -mt-6 mb-1" />
-  <p v-if="archivedMark" class="flex items-center gap-1 text-xs text-base-content/50" data-archived>
+  <p v-if="archivedMark" class="flex items-center gap-1 text-xs text-soft" data-archived>
     <Icon icon="lucide:archive" class="shrink-0" /> Archived
   </p>
-  <p v-if="category" class="flex items-center gap-1 text-xs text-base-content/50" data-category>
+  <p v-if="category" class="flex items-center gap-1 text-xs text-soft" data-category>
     <Icon icon="lucide:folder" class="shrink-0" />
     <span class="truncate">{{ category }}</span>
   </p>
   <!-- Softer than full black: weight carries the title, like Keep -->
-  <h3 class="card-title text-base text-base-content/80">{{ card.title || "Untitled" }}</h3>
+  <h3 class="card-title text-base">{{ card.title || "Untitled" }}</h3>
   <!-- Rendered Markdown. Safe to insert: no raw HTML, links or images (lib/markdownPreview.ts) -->
   <!-- eslint-disable-next-line vue/no-v-html -->
-  <div class="knot-preview text-sm text-base-content/70 line-clamp-10" v-html="previewHtml"></div>
-  <p v-if="card.tags.length" class="my-1 text-xs text-base-content/50 break-words" data-tags>
+  <div class="knot-preview text-sm text-soft line-clamp-10" v-html="previewHtml"></div>
+  <p v-if="card.tags.length" class="my-1 text-xs text-soft break-words" data-tags>
     <span v-for="t in card.tags" :key="t" class="mr-2">#{{ t }}</span>
   </p>
   <div v-if="labels.length" class="flex flex-wrap gap-1" data-labels>

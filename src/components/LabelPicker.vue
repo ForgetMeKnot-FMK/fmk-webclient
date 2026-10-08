@@ -67,7 +67,7 @@ function onEnter() {
           <span class="truncate text-sm">{{ l.name }}</span>
         </label>
       </li>
-      <li v-if="!filtered.length && !canCreate" class="px-1 py-1 text-sm text-base-content/50">
+      <li v-if="!filtered.length && !canCreate" class="px-1 py-1 text-sm text-soft">
         No labels yet.
       </li>
     </ul>

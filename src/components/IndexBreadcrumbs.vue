@@ -48,7 +48,7 @@ const crumbs = computed((): Crumb[] => {
         <span
           v-else
           class="inline-flex items-center gap-1"
-          :class="i === crumbs.length - 1 ? 'font-semibold' : 'text-base-content/60'"
+          :class="i === crumbs.length - 1 ? 'font-semibold' : 'text-soft'"
           :aria-current="i === crumbs.length - 1 ? 'page' : undefined"
         >
           <Icon v-if="c.icon" :icon="c.icon" />

@@ -32,6 +32,13 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      // A share from another app (the share menu): Edit or Quick save (see src/sw.ts)
+      path: "/share",
+      name: "share",
+      component: () => import("@/pages/ShareView.vue"),
+      meta: { requiresAuth: true },
+    },
+    {
       path: "/editor/:id?",
       name: "editor",
       component: () => import("@/pages/EditorView.vue"),

@@ -1,12 +1,12 @@
 import { card, editor, expect, logOut, newKnot, test } from "./fixtures";
 import { TEST_USER } from "./mock-api";
 
-test("13. session cookie, Bearer header, master key, logout", async ({ page, api, context }) => {
+test("13. session cookie, Bearer header, master key, logout", async ({ page, api, context, baseURL }) => {
   await page.goto("/home");
   const cookie = (await context.cookies()).find((c) => c.name === "session")!;
   expect(cookie).toBeTruthy();
   // Secure only when the app is on HTTPS (see session.ts)
-  expect(cookie.secure).toBe(process.env.PW_BASE_URL?.startsWith("https") ?? false);
+  expect(cookie.secure).toBe(baseURL!.startsWith("https:"));
   expect(cookie.sameSite).toBe("Strict");
   // Kept for about a month (like the server's session), not just until the browser closes
   const days = (cookie.expires * 1000 - Date.now()) / 86_400_000;
@@ -80,12 +80,12 @@ test("72. after a rejected session, another user's login drops the waiting edit"
   expect(api.knots.size).toBe(0);
 });
 
-test("71. a session replaced by another tab's login: the new token is used", async ({ page, api, context }) => {
+test("71. a session replaced by another tab's login: the new token is used", async ({ page, api, context, baseURL }) => {
   await newKnot(page, api, "Tab A");
   const old = await bearer(context);
   api.rejected.add(old); // another tab logged in: the server dropped this session
   await context.addCookies([
-    { name: "session", value: "newer-token", domain: "localhost", path: "/", sameSite: "Strict" },
+    { name: "session", value: "newer-token", domain: new URL(baseURL!).hostname, path: "/", sameSite: "Strict" },
   ]);
   await page.keyboard.type(" edited");
   await page.keyboard.press("ControlOrMeta+s");

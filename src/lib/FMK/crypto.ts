@@ -30,9 +30,12 @@ const b64dec_urlsafe = (encodedString: string) => {
  */
 
 /**
- * Generates the keys, salts, hashes and IVs necessary to be computed by the client during registration
+ * Generates the keys, salts, hashes and IVs necessary to be computed by the client during registration,
+ * and for a new password (with the master key the account already has)
  *
  * @param {string} password Plaintext password, recieved from user input
+ * @param {Uint8Array} [masterKey] A password change: the account's master key, wrapped again (and
+ *                                 not wiped). Without it, a new random one (registration)
  * @returns {Object} Encryption data pertaining to the user, generated client-side
  *
  *                    This includes the following (base64 encoded):
@@ -41,11 +44,12 @@ const b64dec_urlsafe = (encodedString: string) => {
  */
 const generateUserEncryptionData = async (
   password: string,
+  masterKey?: Uint8Array,
 ): Promise<FMKNewUserEncryptionDataEncoded> => {
   // Secrets made here, wiped once the encoded data is ready (see `wipe`)
   const secrets: Uint8Array[] = [];
   try {
-    return await makeUserEncryptionData(password, secrets);
+    return await makeUserEncryptionData(password, secrets, masterKey);
   } finally {
     wipe(...secrets);
   }
@@ -57,11 +61,13 @@ const generateUserEncryptionData = async (
  *
  * @param {string} password Plaintext password, from user input
  * @param {Uint8Array[]} secrets Collects the secrets to wipe afterwards
+ * @param {Uint8Array} [existingMasterKey] The account's master key (a password change)
  * @returns {Promise<FMKNewUserEncryptionDataEncoded>} The encoded data for `/register`
  */
 const makeUserEncryptionData = async (
   password: string,
   secrets: Uint8Array[],
+  existingMasterKey?: Uint8Array,
 ): Promise<FMKNewUserEncryptionDataEncoded> => {
   /**
    * Step 1: Gather params and generate salt
@@ -105,10 +111,11 @@ const makeUserEncryptionData = async (
 
   /**
    * Step 4: Generate the master key (not derived from anything else). It is not kept: the user
-   * logs in after registering, which unwraps it again
+   * logs in after registering, which unwraps it again. A password change keeps the account's
+   * one: it is still in use, so it isn't wiped
    */
-  const masterKey = sodium.randombytes_buf(masterKeyLength);
-  secrets.push(masterKey);
+  const masterKey = existingMasterKey ?? sodium.randombytes_buf(masterKeyLength);
+  if (!existingMasterKey) secrets.push(masterKey);
 
   /**
    * Step 5: Wrap the master key for storage

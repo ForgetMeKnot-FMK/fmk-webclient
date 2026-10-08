@@ -6,6 +6,7 @@ import { useOutboxStore } from "@/stores/outbox";
 import { useSessionStore } from "@/stores/session";
 import type { LoginError } from "@/types/globals";
 import sodium from "libsodium-wrappers-sumo";
+import { useOnline } from "@vueuse/core";
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -15,8 +16,12 @@ const router = useRouter();
 // Filled in when coming from a new registration (?username=)
 const username = ref(typeof route.query.username === "string" ? route.query.username : "");
 const password = ref("");
-// Off by default: the key and the session then end with the browser (see the session store)
-const remember = ref(false);
+// Off by default: the key and the session then end with the browser (see the session store).
+// On in the installed app: its windows close and open like an app's, and without it the user
+// would log in every time
+const remember = ref(window.matchMedia("(display-mode: standalone)").matches);
+// Offline, logging in can't work (it needs the server): the page says so
+const online = useOnline();
 
 // The step login is on, while it runs (AuthProgress); null when idle
 const step = ref<AuthStep | null>(null);
@@ -58,11 +63,14 @@ async function login() {
     <div class="card card-border bg-base-100 w-full max-w-sm">
       <form class="card-body gap-4" @submit.prevent="login">
         <h2 class="card-title">Login</h2>
-        <div v-if="route.query.expired" role="alert" class="alert alert-warning alert-soft">
+        <div v-if="!online" role="alert" class="alert alert-warning" data-login-offline>
+          You're offline. Log in once you're back online.
+        </div>
+        <div v-if="route.query.expired" role="alert" class="alert alert-warning">
           Your session ended. Log in again to keep going. Changes not saved yet will be sent then.
         </div>
         <fieldset class="fieldset" :disabled="!!step">
-          <label class="label" for="username">Username</label>
+          <label class="label text-soft" for="username">Username</label>
           <input
             id="username"
             v-model="username"
@@ -80,7 +88,7 @@ async function login() {
             Must be 3 to 12 characters, starting with a letter, containing only letters, numbers or
             dash
           </p>
-          <label class="label" for="password">Password</label>
+          <label class="label text-soft" for="password">Password</label>
           <input
             id="password"
             v-model="password"
@@ -96,13 +104,13 @@ async function login() {
           <p class="validator-hint hidden">
             At least 8 characters, including a number and a lowercase letter
           </p>
-          <label class="label mt-2">
+          <label class="label text-soft mt-2">
             <input v-model="remember" type="checkbox" class="checkbox checkbox-sm" />
             Remember me
           </label>
         </fieldset>
         <!-- One message for both: it shouldn't tell which usernames exist -->
-        <div v-if="error" role="alert" class="alert alert-error alert-soft text-sm">
+        <div v-if="error" role="alert" class="alert alert-error text-sm">
           {{
             error === "no connection"
               ? "Couldn't log in. Check your connection and try again."

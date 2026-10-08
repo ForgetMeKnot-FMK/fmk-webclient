@@ -216,3 +216,119 @@ test("118. a knot's images have a quota (count and size): over it, the image isn
   await expect(page.locator("[data-images]")).toContainText("2 of 2");
   await expect(page.locator("[data-images]")).toContainText("of 25 MB");
 });
+
+test("127. images resize by grips on their edges; the width is kept in the link, and Original size undoes it", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await knotWithImage(page, "Big", "photo.jpg"); // 2048 × 1365
+  const img = shown(page).first();
+  const box = async () => (await img.boundingBox())!;
+
+  // Not resized: its own shape, at most 60% of the screen's height and the editor's width
+  const before = await box();
+  expect(before.height).toBeLessThanOrEqual(800 * 0.6 + 1);
+  expect(before.width / before.height).toBeCloseTo(2048 / 1365, 1);
+
+  // Dragging the right grip in: smaller, same shape, with the width shown while dragging
+  await img.click();
+  const handle = editor(page).locator("[data-resize-handle=right]");
+  await expect(handle).toBeVisible();
+  const h = (await handle.boundingBox())!;
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x - 200, h.y + 50, { steps: 8 });
+  await expect(editor(page).locator("[data-node=image] .badge")).toHaveText(/^\d+ px$/);
+  await page.mouse.up();
+  const after = await box();
+  expect(after.width).toBeLessThan(before.width - 150);
+  expect(after.width / after.height).toBeCloseTo(before.width / before.height, 1);
+
+  // Saved as plain Markdown: the link with its width as a fragment
+  await save(page, api);
+  const [id] = await imageIds(page);
+  const width = Math.round(after.width);
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await expect(cm(page)).toContainText(new RegExp(`fmk:img/${id}\\?w=2048&h=1365#width=${width - 1}|${width}|${width + 1}`));
+
+  // A reload shows it at that width
+  await page.reload();
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  await expect(img).toHaveAttribute("src", /^blob:/);
+  expect(Math.abs((await box()).width - after.width)).toBeLessThan(2);
+
+  // Original size: back to how it showed before
+  await img.click();
+  await page.locator("[data-image-menu]").getByTitle("Original size").click();
+  expect(Math.abs((await box()).width - before.width)).toBeLessThan(2);
+  await expect(page.locator("[data-image-menu]").getByTitle("Original size")).toBeDisabled();
+});
+
+test.describe("128. touch", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 860 } });
+
+  test("dragging an image's grip with a finger resizes it, and the width is kept", async ({ page, api }) => {
+    await knotWithImage(page, "Touch", "photo.jpg");
+    const img = shown(page).first();
+    await img.tap();
+    const handle = editor(page).locator("[data-resize-handle=left]");
+    await expect(handle).toBeVisible();
+    const before = (await img.boundingBox())!;
+    const h = (await handle.boundingBox())!;
+    const [x, y] = [h.x + h.width / 2, h.y + h.height / 2];
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: string, tx = x, ty = y) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: tx, y: ty }] });
+    await touch("touchStart");
+    for (let i = 1; i <= 6; i++) await touch("touchMove", x + i * 20, y + i * 10);
+    await touch("touchEnd");
+    const after = (await img.boundingBox())!;
+    expect(after.width).toBeLessThan(before.width - 80);
+
+    // Committed: saved with the knot (a resize that never ended would not be)
+    await save(page, api);
+    await page.getByRole("tab", { name: /^Plain/ }).click();
+    await expect(cm(page)).toContainText("#width=");
+  });
+});
+
+test("132. YouTube embeds resize like images: full width until resized, then the width is kept", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.keyboard.type("Film\n");
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText('\n:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ"} :::\n');
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  const embed = editor(page).locator("[data-node=youtube]");
+  const frame = embed.locator("iframe");
+  await expect(frame).toHaveCount(1);
+
+  // Untouched: as wide as the editor, 16:9, and the Markdown stays short
+  const full = (await frame.boundingBox())!;
+  const editorWidth = (await editor(page).boundingBox())!.width;
+  expect(full.width).toBeGreaterThan(editorWidth - 40);
+  expect(full.width / full.height).toBeCloseTo(16 / 9, 1);
+
+  // The right grip (shown on hover) makes it smaller, still 16:9
+  await embed.hover();
+  const grip = embed.locator("[data-resize-handle=right]");
+  await expect(grip).toBeVisible();
+  const g = (await grip.boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x - 400, g.y, { steps: 8 }); // over the player: it must not catch the drag
+  await page.mouse.up();
+  const small = (await frame.boundingBox())!;
+  expect(small.width).toBeLessThan(full.width - 350);
+  expect(small.width / small.height).toBeCloseTo(16 / 9, 1);
+
+  // Kept in the Markdown, and shown at that width after a reload
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.attrs.has("k1")).toBe(true);
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await expect(cm(page)).toContainText(`:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" width="${Math.round(small.width)}"} :::`);
+  await page.goto("/editor/k1");
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  expect(Math.abs((await frame.boundingBox())!.width - small.width)).toBeLessThan(2);
+});

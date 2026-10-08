@@ -86,13 +86,13 @@ const size = computed(() => {
       </div>
 
       <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt class="text-base-content/60">Created</dt>
+        <dt class="text-soft">Created</dt>
         <dd>{{ date(opened?.initial.doc.created_at) }}</dd>
-        <dt class="text-base-content/60">Edited</dt>
+        <dt class="text-soft">Edited</dt>
         <dd>{{ date(opened?.initial.doc.updated_at) }}</dd>
-        <dt class="text-base-content/60">Size</dt>
+        <dt class="text-soft">Size</dt>
         <dd>{{ size }}</dd>
-        <dt class="text-base-content/60">Images</dt>
+        <dt class="text-soft">Images</dt>
         <dd data-images>
           <template v-if="images">
             {{ images.count }} of {{ maxImages(images.quota) }},
@@ -100,14 +100,14 @@ const size = computed(() => {
           </template>
           <template v-else>…</template>
         </dd>
-        <dt class="text-base-content/60">Pinned</dt>
+        <dt class="text-soft">Pinned</dt>
         <dd>{{ card.pinned ? "Yes" : "No" }}</dd>
       </dl>
 
       <section class="flex flex-col gap-2" data-section="labels">
         <div class="flex items-center justify-between">
           <h4 class="text-sm font-semibold">Labels</h4>
-          <button class="btn btn-ghost btn-sm text-primary" @click="toggleEditing('labels')">
+          <button class="btn btn-ghost btn-sm" @click="toggleEditing('labels')">
             {{ editing === "labels" ? "Done" : "Edit" }}
           </button>
         </div>
@@ -124,14 +124,14 @@ const size = computed(() => {
             </button>
           </span>
         </div>
-        <p v-else-if="editing !== 'labels'" class="text-sm text-base-content/50">No labels</p>
+        <p v-else-if="editing !== 'labels'" class="text-sm text-soft">No labels</p>
         <LabelPicker v-if="editing === 'labels'" v-model="labels" />
       </section>
 
       <section class="flex flex-col gap-2" data-section="category">
         <div class="flex items-center justify-between">
           <h4 class="text-sm font-semibold">Category</h4>
-          <button class="btn btn-ghost btn-sm text-primary" @click="toggleEditing('category')">
+          <button class="btn btn-ghost btn-sm" @click="toggleEditing('category')">
             {{ editing === "category" ? "Done" : "Change" }}
           </button>
         </div>
@@ -139,18 +139,18 @@ const size = computed(() => {
           <Icon icon="lucide:folder" class="opacity-50" />
           {{ categoryPath(card.category).join(" / ") }}
         </p>
-        <p v-else-if="editing !== 'category'" class="text-sm text-base-content/50">No category</p>
+        <p v-else-if="editing !== 'category'" class="text-sm text-soft">No category</p>
         <CategoryPicker v-if="editing === 'category'" v-model="category" />
       </section>
 
       <section class="flex flex-col gap-2" data-section="tags">
         <div class="flex items-center justify-between">
           <h4 class="text-sm font-semibold">Tags</h4>
-          <button class="btn btn-ghost btn-sm text-primary" @click="toggleEditing('tags')">
+          <button class="btn btn-ghost btn-sm" @click="toggleEditing('tags')">
             {{ editing === "tags" ? "Done" : "Edit" }}
           </button>
         </div>
-        <p v-if="!tags.length && editing !== 'tags'" class="text-sm text-base-content/50">No tags</p>
+        <p v-if="!tags.length && editing !== 'tags'" class="text-sm text-soft">No tags</p>
         <TagEditor v-else v-model="tags" :show-input="editing === 'tags'" />
       </section>
     </div>

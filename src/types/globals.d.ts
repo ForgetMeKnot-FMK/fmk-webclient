@@ -119,7 +119,10 @@ interface FMKCore {
       kdf_algo: number,
     ) => Promise<Uint8Array>;
     generateAuthHash: (masterSecret: Uint8Array) => Uint8Array;
-    generateUserEncryptionData: (password: string) => Promise<FMKNewUserEncryptionDataEncoded>;
+    generateUserEncryptionData: (
+      password: string,
+      masterKey?: Uint8Array,
+    ) => Promise<FMKNewUserEncryptionDataEncoded>;
     seal: (plain: string | Uint8Array, key: Uint8Array, ad: string) => { data: string; iv: string };
     open: (data: string, iv: string, key: Uint8Array, ad: string) => Uint8Array;
     decryptAttributes: (row: KnotAttributesRow, masterKey: Uint8Array) => KnotAttributesData;

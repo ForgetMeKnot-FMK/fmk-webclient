@@ -24,14 +24,14 @@ const { copy, copied } = useClipboard({ source: output });
         <div role="tablist" class="tabs tabs-box tabs-sm">
           <a
             role="tab"
-            class="tab"
+            class="tab text-soft"
             :class="{ 'tab-active': !showMarkdown }"
             @click="showMarkdown = false"
             >JSON</a
           >
           <a
             role="tab"
-            class="tab"
+            class="tab text-soft"
             :class="{ 'tab-active': showMarkdown }"
             @click="showMarkdown = true"
             >Markdown</a

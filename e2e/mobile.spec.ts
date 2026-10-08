@@ -1,17 +1,20 @@
 import type { Locator, Page } from "@playwright/test";
 import { card, editor, expect, newKnot, test } from "./fixtures";
+import { testImage } from "./test-images";
 
-// Nothing may stick out sideways: no page scroll, and every open menu fully on screen
+// Nothing may stick out sideways: no page scroll, and every open menu fully on screen. Checked
+// again until it holds (a menu may still be opening on a busy machine), up to 5 s
 async function fits(page: Page, what: string, menu?: Locator) {
-  await page.waitForTimeout(200);
-  const vw = page.viewportSize()!.width;
-  const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
-  expect(scroll, `${what}: page scrolls sideways`).toBeLessThanOrEqual(vw);
-  if (menu) {
-    const b = (await menu.boundingBox())!;
-    expect(b.x, `${what}: menu cut off on the left`).toBeGreaterThanOrEqual(0);
-    expect(b.x + b.width, `${what}: menu cut off on the right`).toBeLessThanOrEqual(vw);
-  }
+  await expect(async () => {
+    const vw = page.viewportSize()!.width;
+    const scroll = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scroll, `${what}: page scrolls sideways`).toBeLessThanOrEqual(vw);
+    if (menu) {
+      const b = (await menu.boundingBox())!;
+      expect(b.x, `${what}: menu cut off on the left`).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, `${what}: menu cut off on the right`).toBeLessThanOrEqual(vw);
+    }
+  }).toPass({ timeout: 5_000 });
 }
 const openMenu = (page: Page) => page.locator(".dropdown:focus-within .dropdown-content").first();
 // Dropdowns are focus-based: blurring closes the open one
@@ -173,4 +176,58 @@ for (const [device, viewport] of [
       await expect.poll(() => api.find("PUT", "/knot/k3/attr").length).toBe(1);
       await expect(page).toHaveURL(/\/knots$/);
     });
+  });
+
+// The editor's card cuts off whatever sticks out of it: a menu must be fully inside. Checked
+// again until it holds (the menu may still be placed), up to 5 s
+async function inCard(page: Page, what: string, menu: Locator) {
+  await expect(async () => {
+    const [m, c] = await Promise.all([menu.boundingBox(), page.locator(".knot-vt").boundingBox()]);
+    expect(m!.x, `${what}: cut off on the left`).toBeGreaterThanOrEqual(c!.x);
+    expect(m!.x + m!.width, `${what}: cut off on the right`).toBeLessThanOrEqual(c!.x + c!.width + 0.5);
+    expect(m!.y, `${what}: cut off at the top`).toBeGreaterThanOrEqual(c!.y);
+    expect(m!.y + m!.height, `${what}: cut off at the bottom`).toBeLessThanOrEqual(c!.y + c!.height + 0.5);
+  }).toPass({ timeout: 5_000 });
+}
+
+for (const width of [320, 1280])
+  test(`129. ${width}px: the editor's menus stay inside the editor, and it never scrolls sideways`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    const scrolled = () => page.locator(".knot-vt").evaluate((el) => el.scrollLeft);
+
+    // Checklist options, with the cursor at the editor's left edge
+    await page.goto("/editor?type=checklist");
+    await editor(page).locator("li").first().click();
+    expect(await scrolled()).toBe(0);
+    await page.keyboard.type("Milk");
+    await page.keyboard.press("Home");
+    await page.getByTitle("Checklist options").click();
+    const checklist = page.locator("[data-checklist-menu]");
+    await expect(checklist.getByRole("switch")).toHaveCount(2);
+    await inCard(page, "checklist options", checklist);
+    await page.keyboard.press("Escape"); // closes it
+    await expect(checklist.getByRole("switch")).toHaveCount(0);
+    await page.getByTitle("Checklist options").click();
+    const c = (await page.locator(".knot-vt").boundingBox())!;
+    await page.mouse.click(c.x + c.width / 2, c.y + c.height - 40); // a press elsewhere closes it too
+    await expect(checklist.getByRole("switch")).toHaveCount(0);
+
+    // The image menu, for an image taller than the room above it
+    await editor(page).locator("li").first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter"); // out of the list
+    if (width < 640) await page.locator("[title='Show toolbar']").click();
+    await page.locator("[data-image-picker]").setInputFiles(testImage("photo.jpg"));
+    const img = editor(page).locator("img[data-blob]");
+    await expect(img).toHaveAttribute("src", /^blob:/);
+    await img.click();
+    await inCard(page, "image menu", page.locator("[data-image-menu]"));
+
+    // The table menu
+    await page.keyboard.press("ArrowRight");
+    await page.getByTitle("Insert table").click();
+    await page.getByRole("button", { name: "Insert 3 × 3 table" }).click();
+    await inCard(page, "table menu", page.locator("div.flex", { has: page.getByTitle("Add row below") }).last());
+    expect(await scrolled()).toBe(0);
   });

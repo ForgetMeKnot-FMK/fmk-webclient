@@ -3,9 +3,11 @@ import { Icon } from "@iconify/vue/offline";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/vue-3";
 import { BubbleMenu } from "@tiptap/vue-3/menus";
+import { bubbleMenuOptions } from "@/lib/editor";
 
 // Shown when an image is selected: move it up or down (its order picks the knot's cover: the
-// first image). Dragging works too, but not well on touch
+// first image), and give it back its own size after a resize. Dragging works too, but not well
+// on touch
 const props = defineProps<{ editor: Editor }>();
 
 /**
@@ -30,6 +32,10 @@ function move(dir: -1 | 1) {
   view.dispatch(tr.scrollIntoView());
 }
 
+// Resized by its corners (see KnotImage in lib/editor.ts): back to the size it shows without one
+const resized = (e: Editor) => !!e.getAttributes("image").width;
+const resetSize = () => props.editor.chain().updateAttributes("image", { width: null }).run();
+
 const canMove = (e: Editor, dir: -1 | 1) => {
   const sel = e.state.selection;
   if (!(sel instanceof NodeSelection)) return false;
@@ -44,7 +50,7 @@ const canMove = (e: Editor, dir: -1 | 1) => {
     :editor="editor"
     plugin-key="imageMenu"
     :should-show="({ editor: e, state }) => e.isEditable && state.selection instanceof NodeSelection && state.selection.node.type.name === 'image'"
-    :options="{ placement: 'top', offset: 6, flip: true, shift: { padding: 8 } }"
+    :options="bubbleMenuOptions('top')"
   >
     <div class="join rounded-box bg-base-200 p-1 shadow-md" data-image-menu>
       <button class="btn btn-sm btn-square join-item text-soft" title="Move up" :disabled="!canMove(editor, -1)" @mousedown.prevent @click="move(-1)">
@@ -52,6 +58,9 @@ const canMove = (e: Editor, dir: -1 | 1) => {
       </button>
       <button class="btn btn-sm btn-square join-item text-soft" title="Move down" :disabled="!canMove(editor, 1)" @mousedown.prevent @click="move(1)">
         <Icon icon="lucide:arrow-down" />
+      </button>
+      <button class="btn btn-sm btn-square join-item text-soft" title="Original size" :disabled="!resized(editor)" @mousedown.prevent @click="resetSize">
+        <Icon icon="lucide:scaling" />
       </button>
     </div>
   </BubbleMenu>

@@ -72,7 +72,7 @@ const parents = (id: string) => {
       </div>
 
       <template v-if="kind === 'labels'">
-        <p v-if="!t.labels.value.length" class="text-sm text-base-content/60">No labels yet.</p>
+        <p v-if="!t.labels.value.length" class="text-sm text-soft">No labels yet.</p>
         <ul class="flex flex-col gap-2">
           <li v-for="l in t.labels.value" :key="l.id" class="flex items-center gap-2" data-row>
             <div class="dropdown">
@@ -93,7 +93,7 @@ const parents = (id: string) => {
             />
             <button
               class="btn btn-sm"
-              :class="confirming === l.id ? 'btn-error' : 'btn-ghost btn-square text-error'"
+              :class="confirming === l.id ? 'btn-error' : 'btn-ghost btn-square hover:bg-error hover:text-error-content'"
               :title="confirming === l.id ? 'Delete it' : 'Delete'"
               @click="remove(l.id)"
             >
@@ -102,11 +102,11 @@ const parents = (id: string) => {
             </button>
           </li>
         </ul>
-        <p class="text-xs text-base-content/60">Deleting a label takes it off its knots.</p>
+        <p class="text-xs text-soft">Deleting a label takes it off its knots.</p>
       </template>
 
       <template v-else-if="kind === 'categories'">
-        <p v-if="!t.categories.value.length" class="text-sm text-base-content/60">
+        <p v-if="!t.categories.value.length" class="text-sm text-soft">
           No categories yet.
         </p>
         <ul class="flex flex-col gap-2">
@@ -145,7 +145,7 @@ const parents = (id: string) => {
             </select>
             <button
               class="btn btn-sm"
-              :class="confirming === c.id ? 'btn-error' : 'btn-ghost btn-square text-error'"
+              :class="confirming === c.id ? 'btn-error' : 'btn-ghost btn-square hover:bg-error hover:text-error-content'"
               :title="confirming === c.id ? 'Delete it' : 'Delete'"
               @click="remove(c.id)"
             >
@@ -154,7 +154,7 @@ const parents = (id: string) => {
             </button>
           </li>
         </ul>
-        <p class="text-xs text-base-content/60">
+        <p class="text-xs text-soft">
           Deleting a category leaves its knots without one. The categories inside it move up.
         </p>
       </template>

@@ -6,10 +6,10 @@
 /* `prose`: the rich editor's text styles (Tiptap has none of its own; DaisyUI colors them) */
 @plugin "@tailwindcss/typography";
 
-/* Softer text for bars and menus (the app bar, the editor's toolbar and table menus, the selection
-   bar): one level for all of them, changed here */
+/* Softer text (bars, menus, captions, card details): the only muted text level, changed here.
+   85% keeps a 4.5:1 contrast on base-100 in every DaisyUI theme (70% fails in 6 of them) */
 @utility text-soft {
-  @apply text-base-content/70;
+  @apply text-base-content/85;
 }
 
 /* --- Typography: Libron (self-hosted) for all text; code stays monospace --- */
@@ -71,7 +71,7 @@ h1, h2, h3, h4, h5, h6,
   font-size: 0.75rem;
   line-height: 1rem;
   background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  color: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+  color: var(--color-base-content);
 }
 
 /* Card preview as rendered Markdown (see KnotCard): compact, small headings, no big gaps */

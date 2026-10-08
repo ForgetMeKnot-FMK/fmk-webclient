@@ -3,6 +3,7 @@ import type { ChainedCommands } from "@tiptap/core";
 import type { Editor } from "@tiptap/vue-3";
 import { BubbleMenu } from "@tiptap/vue-3/menus";
 import { Icon } from "@iconify/vue/offline";
+import { bubbleMenuOptions } from "@/lib/editor";
 
 const props = defineProps<{ editor: Editor | null | undefined }>();
 
@@ -48,7 +49,7 @@ function tableAnchor() {
     plugin-key="tableMenu"
     :should-show="({ editor: e }) => e.isActive('table')"
     :get-referenced-virtual-element="tableAnchor"
-    :options="{ placement: 'top-start', offset: 6, flip: true, shift: { padding: 8 } }"
+    :options="bubbleMenuOptions('top-start')"
   >
     <div class="flex flex-wrap gap-1 rounded-box bg-base-200 p-1 shadow-md">
       <div v-for="(group, i) in groups" :key="i" class="join">

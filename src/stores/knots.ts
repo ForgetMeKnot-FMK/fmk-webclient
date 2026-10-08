@@ -67,6 +67,24 @@ export const useKnotsStore = defineStore("knots", () => {
     await Promise.allSettled(pending);
   }
 
+  // The open editor's save (set by KnotEditor while it is mounted), for saving from outside it
+  let openSave: (() => Promise<unknown>) | null = null;
+  function setOpenSave(save: (() => Promise<unknown>) | null) {
+    openSave = save;
+  }
+
+  /**
+   * Saves what the open editor hasn't saved yet, and waits for every save in flight. Used
+   * before the app reloads into a new version (UpdatePrompt).
+   *
+   * @returns {Promise<void>} Resolves once saved (a failed save is kept by the outbox, or
+   *   shows "Couldn't save" in the editor)
+   */
+  async function saveOpen() {
+    await openSave?.().catch(() => {});
+    await settle();
+  }
+
   /**
    * Applies a GET /sync answer (from the sync store).
    *
@@ -406,6 +424,8 @@ export const useKnotsStore = defineStore("knots", () => {
     changed,
     activeId,
     settle,
+    setOpenSave,
+    saveOpen,
     applySync,
     upsertCard,
     createKnot,

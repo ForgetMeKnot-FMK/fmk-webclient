@@ -61,7 +61,7 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
     </button>
 
     <button
-      class="btn btn-ghost btn-sm text-error"
+      class="btn btn-ghost btn-sm text-soft hover:bg-error hover:text-error-content"
       title="Delete"
       @click="confirmDialog?.showModal()"
     >

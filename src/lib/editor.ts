@@ -11,9 +11,9 @@ import { Youtube } from "@tiptap/extension-youtube";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import { StarterKit } from "@tiptap/starter-kit";
-import { Extension, type Editor, type Extensions } from "@tiptap/core";
+import { Extension, ResizableNodeView, type Editor, type Extensions } from "@tiptap/core";
 import { NodeSelection, Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Fragment, type Node as PmNode } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment, type Node as PmNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { splitTicked } from "@/lib/checklist";
 import { addImage, blobIdsOf, extraBlobIds, imageUrl, parseImageRef } from "@/lib/knotImages";
@@ -55,6 +55,32 @@ export async function insertImageFiles(editor: Editor, files: File[], pos?: numb
   }
 }
 
+/**
+ * Where a bubble menu of the editor goes (Tiptap's BubbleMenu places it with Floating UI).
+ * It sits inside the editor's scroll area, which cuts off whatever sticks out, so:
+ *
+ * 1. It flips to the other side when there is no room on its own.
+ * 2. It is pushed back inside the scroll area on both axes (over the text, if it must).
+ * 3. It is never wider than the scroll area: its content wraps instead.
+ *
+ * Example: the cursor in a checklist at the editor's left edge. The menu would start left of
+ * the edge (it ends at the cursor), so it moves right until it fits.
+ *
+ * @param {"top" | "top-start" | "top-end"} placement Where it goes when there is room
+ * @returns {object} The BubbleMenu's `options`
+ */
+export const bubbleMenuOptions = (placement: "top" | "top-start" | "top-end") => ({
+  placement,
+  offset: 6,
+  flip: true,
+  shift: { padding: 8, crossAxis: true },
+  size: {
+    padding: 8,
+    apply: ({ availableWidth, elements }: { availableWidth: number; elements: { floating: HTMLElement } }) =>
+      void (elements.floating.style.maxWidth = `${availableWidth}px`),
+  },
+});
+
 const imageFiles = (files: FileList | null | undefined) =>
   Array.from(files ?? []).filter((f) => f.type.startsWith("image/"));
 
@@ -86,25 +112,188 @@ const ImageDrop = Extension.create({
   },
 });
 
+// The width the user gave an image, kept in its link's fragment (`#width=480`): it stays plain
+// Markdown, and browsers ignore a fragment when they load an image
+const WIDTH_FRAGMENT = /#width=(\d+)$/;
+// An image is never resized below this (px)
+const MIN_IMAGE_WIDTH = 48;
+
+/**
+ * Splits an image link from the Markdown into its address and the width it is shown at.
+ *
+ * Example: "fmk:img/0b6f...e2?w=1600&h=1200#width=480" gives the link without "#width=480",
+ * and 480.
+ *
+ * @param {string} href The link, as written in the Markdown
+ * @returns {{ src: string, width: number | null }} The address, and the width (null: none set)
+ */
+export function splitImageWidth(href: string) {
+  const m = WIDTH_FRAGMENT.exec(href);
+  return m ? { src: href.slice(0, m.index), width: Number(m[1]) } : { src: href, width: null };
+}
+
+/**
+ * How wide an image shows when the user hasn't resized it: its own width, but never taller
+ * than 60% of the screen. Too wide for the editor, it shrinks to fit (`max-w-full`).
+ *
+ * Example: a 2048 × 1536 photo on a screen 800 px tall shows 640 px wide (480 px tall).
+ *
+ * @param {number} width The image's width in pixels
+ * @param {number} height Its height
+ * @returns {string} A CSS width
+ */
+const defaultWidth = (width: number, height: number) =>
+  `min(${width}px, calc(60dvh * ${width / height}))`;
+
+// The resize handles: a grip on the left and right edges (images and embeds keep their shape,
+// so only the width changes). The handle is a tall, thin hit area just inside the edge (outside,
+// it would be cut off when the box fills the editor's width), with
+// a resize cursor; the grip itself is a pill drawn on it (light, with a dark ring and a shadow,
+// so it shows on any picture). Shown on hover and while selected or resizing; always on touch,
+// where there is no hover. Hidden while the editor is read-only
+const HANDLE_CLASS = [
+  "z-10 flex w-4 items-center justify-center cursor-ew-resize touch-none pointer-coarse:w-8",
+  "before:block before:h-10 before:max-h-[60%] before:w-1.5 before:rounded-full before:bg-base-100",
+  "before:shadow-md before:ring-1 before:ring-base-content/50 before:content-['']",
+  "pointer-coarse:before:h-14 pointer-coarse:before:w-2",
+  "opacity-0 transition-opacity group-hover/media:opacity-100 pointer-coarse:opacity-100",
+  "group-[.ProseMirror-selectednode]/media:opacity-100 group-data-[resize-state=true]/media:opacity-100",
+  "in-[.ProseMirror[contenteditable=false]]:hidden",
+].join(" ");
+
+// The box being resized: an outline on hover, a stronger one while selected or resizing
+const OUTLINE_CLASS = [
+  "rounded-box transition-shadow group-hover/media:ring-1 group-hover/media:ring-base-content/30",
+  "group-[.ProseMirror-selectednode]/media:ring-2 group-[.ProseMirror-selectednode]/media:ring-base-content/70",
+  "group-data-[resize-state=true]/media:ring-2 group-data-[resize-state=true]/media:ring-base-content/70",
+].join(" ");
+
+/**
+ * Makes a node view resizable by its left and right edges (Tiptap's `ResizableNodeView`),
+ * keeping its shape: images and YouTube embeds.
+ *
+ * 1. `box` is what gets resized. Its width comes from the node's `width` attribute (`show`
+ *    sets it); its height follows from its content.
+ * 2. Dragging a grip changes the width, and shows it ("480 px") above the box.
+ * 3. Letting go saves the width in the node (`width`), which `show` gets back.
+ * 4. On touch, a resize also ends when the finger lifts (`ResizableNodeView` only listens for
+ *    `mouseup`).
+ *
+ * Example: dragging an image's right grip 100 px to the left saves `width` 100 px smaller.
+ *
+ * @param {object} args The box, the node and its editor, `getPos`, the smallest width, `show`
+ *   (draws the node: called again on every change) and `cleanup` (when the view goes)
+ * @returns {ResizableNodeView} The node view
+ */
+function resizableView(args: {
+  box: HTMLElement;
+  node: PmNode;
+  editor: Editor;
+  getPos: () => number | undefined;
+  min: number;
+  show: (node: PmNode) => void;
+  cleanup?: () => void;
+}) {
+  const { box, node: first, editor, getPos, min, show, cleanup } = args;
+  box.classList.add(...OUTLINE_CLASS.split(" "));
+  // The width while resizing: DaisyUI's neutral badge (its own contrast pair)
+  const label = document.createElement("span");
+  label.className =
+    "badge badge-neutral badge-sm absolute top-2 left-1/2 z-10 -translate-x-1/2 hidden group-data-[resize-state=true]/media:inline-flex";
+  const view = new ResizableNodeView({
+    element: box,
+    editor,
+    node: first,
+    getPos,
+    onResize: (width) => {
+      box.style.height = ""; // the content keeps the shape
+      view.wrapper.style.width = ""; // follows the box (an embed's may fill the editor, see show)
+      label.textContent = `${Math.round(width)} px`;
+    },
+    onCommit: (width) => {
+      const pos = getPos();
+      if (pos === undefined || !editor.isEditable) return;
+      editor
+        .chain()
+        .setNodeSelection(pos)
+        .updateAttributes(first.type.name, { width: Math.round(width) })
+        .run();
+    },
+    onUpdate: (node) => {
+      if (node.type !== first.type) return false;
+      show(node);
+      return true;
+    },
+    options: {
+      directions: ["left", "right"],
+      min: { width: min },
+      preserveAspectRatio: true,
+      className: {
+        // While resizing (`data-resize-state`): no text selection, and the resize cursor
+        container:
+          "group/media my-6 max-w-full data-[resize-state=true]:select-none data-[resize-state=true]:cursor-ew-resize",
+        wrapper: "min-w-0 max-w-full",
+        handle: HANDLE_CLASS,
+      },
+    },
+  });
+  view.wrapper.append(label);
+  show(first); // after: the box is in its wrapper now
+  view.dom.addEventListener(
+    "touchstart",
+    (e) => {
+      if (!(e.target as HTMLElement).dataset.resizeHandle) return;
+      const end = () => document.dispatchEvent(new MouseEvent("mouseup"));
+      document.addEventListener("touchend", end, { once: true });
+    },
+    { passive: true },
+  );
+  const destroy = view.destroy.bind(view);
+  view.destroy = () => {
+    cleanup?.();
+    destroy();
+  };
+  return view;
+}
+
 /**
  * Images: `fmk:img/<id>?w=&h=` links (a knot's own, encrypted) are shown from their
- * decrypted blob (`imageUrl`), at their size, keeping the space while they load. While the
- * blob uploads, a progress circle (DaisyUI `radial-progress`) sits over it, fed by the
- * uploads store. Other links (`https://`) show as they are. The Markdown keeps the link.
+ * decrypted blob (`imageUrl`), keeping their space while they load. While the blob uploads,
+ * a progress circle (DaisyUI `radial-progress`) sits over it, fed by the uploads store. Other
+ * links (`https://`) show as they are.
+ *
+ * Images can be resized by grips on their edges (`resizableView`), keeping their shape.
+ * The width is saved in the link (`#width=480`, see `splitImageWidth`). Without one, an image
+ * shows at its own size, at most the editor's width and 60% of the screen's height.
  */
 const KnotImage = Image.extend({
   draggable: true, // reordered by dragging (or the image menu's Move up / down)
+  parseMarkdown: (token, helpers) =>
+    helpers.createNode("image", {
+      ...splitImageWidth(String(token.href ?? "")),
+      title: token.title,
+      alt: token.text,
+    }),
+  renderMarkdown: (node) => {
+    const { src = "", alt = "", title = "", width } = node.attrs ?? {};
+    const href = `${src}${width ? `#width=${Math.round(Number(width))}` : ""}`;
+    return title ? `![${alt}](${href} "${title}")` : `![${alt}](${href})`;
+  },
   addNodeView() {
-    return ({ node: first }) => {
-      const dom = document.createElement("div");
-      dom.className = "relative w-fit max-w-full";
+    return ({ node: first, getPos, editor }) => {
+      // The image and its progress circle. This box is what gets resized
+      const box = document.createElement("div");
+      box.className = "relative max-w-full";
       const img = document.createElement("img");
+      // Not `prose`'s image (its margins): the node has its own (see resizableView)
+      img.className = "not-prose block w-full h-auto rounded-box";
+      img.draggable = false;
       const ring = document.createElement("div");
       ring.className =
-        "radial-progress absolute inset-0 m-auto bg-base-100/80 text-primary text-xs hidden";
+        "radial-progress absolute inset-0 m-auto bg-base-100/80 text-base-content text-xs hidden";
       ring.setAttribute("role", "progressbar");
       ring.dataset.upload = "";
-      dom.append(img, ring);
+      box.append(img, ring);
 
       const uploads = useUploadsStore();
       const scope = effectScope();
@@ -126,22 +315,43 @@ const KnotImage = Image.extend({
         );
       };
 
+      let current = first;
+      // The image's own size, once known (not `img.width`: that is the size it is shown at)
+      let own: [number, number] | null = null;
+      const setOwn = (w: number, h: number) => {
+        own = [w, h];
+        [img.width, img.height] = own; // keeps its space while it loads
+      };
+      // The width set by the user, or the default for the image's own size
+      const fitWidth = () => {
+        const width = Number(current.attrs.width) || 0;
+        box.style.width = width ? `${width}px` : own ? defaultWidth(...own) : "";
+      };
+      // Another link (`https://`) has no size up front: known once it loads
+      img.addEventListener("load", () => {
+        if (img.dataset.blob) return;
+        setOwn(img.naturalWidth, img.naturalHeight);
+        fitWidth();
+      });
+
       let shownId: string | null = null;
       const show = (node: typeof first) => {
+        current = node;
         const src = String(node.attrs.src ?? "");
         img.alt = String(node.attrs.alt ?? "");
         if (node.attrs.title) img.title = String(node.attrs.title);
         const ref = parseImageRef(src);
         if (!ref) {
-          img.src = src;
+          if (img.getAttribute("src") !== src) img.src = src;
+          fitWidth();
           return;
         }
-        if (ref.width && ref.height) [img.width, img.height] = [ref.width, ref.height];
+        if (ref.width && ref.height) setOwn(ref.width, ref.height);
+        fitWidth();
         img.dataset.blob = ref.id;
-        if (shownId !== ref.id) {
-          shownId = ref.id;
-          follow(ref.id);
-        }
+        if (shownId === ref.id) return;
+        shownId = ref.id;
+        follow(ref.id);
         img.classList.add("bg-base-200");
         imageUrl(ref.id)
           .then((url) => {
@@ -150,16 +360,65 @@ const KnotImage = Image.extend({
           })
           .catch(() => img.setAttribute("data-missing", "")); // keeps its box; alt says what it was
       };
-      show(first);
-      return {
-        dom,
-        update: (node) => {
-          if (node.type !== first.type) return false;
-          show(node);
-          return true;
-        },
-        destroy: () => scope.stop(),
+      return resizableView({
+        box,
+        node: first,
+        editor,
+        getPos,
+        min: MIN_IMAGE_WIDTH,
+        show,
+        cleanup: () => scope.stop(),
+      });
+    };
+  },
+});
+
+// A YouTube embed is never resized below this (px): the player's controls need the room
+const MIN_EMBED_WIDTH = 200;
+
+/**
+ * YouTube embeds, resizable like images (`resizableView`), always 16:9.
+ *
+ * 1. Without a width, an embed fills the editor's width. `width`, `height` and `start` start
+ *    empty, so the Markdown stays `:::youtube {src="..."} :::` until it is resized.
+ * 2. A resized embed keeps its width in the Markdown (`width="480"`); the height follows.
+ * 3. The player (the iframe) is made as the extension makes it, and only made again when the
+ *    video or its start time changes, not when it is resized.
+ *
+ * Example: `:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" width="480"} :::`.
+ */
+const KnotYoutube = Youtube.extend({
+  addAttributes() {
+    const number = (value: string | null) => Number(value) || null;
+    return {
+      ...this.parent?.(),
+      width: { default: null, parseHTML: (el) => number(el.getAttribute("width")) },
+      height: { default: null, parseHTML: (el) => number(el.getAttribute("height")) },
+      // No start time: none in the Markdown either (the extension's default, 0, would be written)
+      start: { default: null, parseHTML: (el) => number(el.getAttribute("start")) },
+    };
+  },
+  addNodeView() {
+    return ({ node: first, getPos, editor }) => {
+      const box = document.createElement("div");
+      box.className = "relative aspect-video w-full max-w-full overflow-hidden";
+      let shown = "";
+      const show = (node: PmNode) => {
+        const width = Number(node.attrs.width) || 0;
+        box.style.width = width ? `${width}px` : "";
+        // Without a width, the box and its wrapper (where the grips are) fill the editor
+        if (box.parentElement) box.parentElement.style.width = width ? "" : "100%";
+        const video = `${node.attrs.src} ${node.attrs.start}`;
+        if (video === shown) return;
+        shown = video;
+        const { dom } = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node));
+        const iframe = (dom as HTMLElement).querySelector("iframe")!;
+        // While resizing, the player must not catch the pointer (the drag would stop over it)
+        iframe.className =
+          "absolute inset-0 size-full group-data-[resize-state=true]/media:pointer-events-none";
+        box.replaceChildren(iframe);
       };
+      return resizableView({ box, node: first, editor, getPos, min: MIN_EMBED_WIDTH, show });
     };
   },
 });
@@ -285,7 +544,7 @@ function foldLine(count: number, folded: boolean, toggle: () => void) {
   li.contentEditable = "false";
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "btn btn-ghost btn-xs text-base-content/60 -ml-2";
+  button.className = "btn btn-ghost btn-xs text-soft -ml-2";
   button.dataset.checkedFold = folded ? "closed" : "open";
   button.setAttribute("aria-expanded", String(!folded));
   button.textContent = `${folded ? "▸" : "▾"} ${count} checked item${count === 1 ? "" : "s"}`;
@@ -318,7 +577,7 @@ export function editorExtensions(checklist?: Partial<ChecklistOptions>): Extensi
     TaskList.configure({ HTMLAttributes: { class: "list-none pl-0" } }),
     TaskItem.configure({
       nested: true,
-      HTMLAttributes: { class: "flex items-start gap-2 pl-0 [&>div]:flex-1 [&>div>p]:my-0" },
+      HTMLAttributes: { class: "flex items-start gap-2 pl-0 [&>div]:flex-1 [&>div]:min-w-0 [&>div>p]:my-0" },
     }),
     // DaisyUI's table, not `prose`'s
     TableKit.configure({
@@ -348,7 +607,7 @@ export function editorExtensions(checklist?: Partial<ChecklistOptions>): Extensi
     DetailsSummary.configure({ HTMLAttributes: { class: "font-semibold list-none" } }),
     DetailsContent,
     // Pasting a YouTube link embeds it. No cookies; YouTube still sees which video is opened
-    Youtube.configure({ nocookie: true, HTMLAttributes: { class: "w-full aspect-video h-auto" } }),
+    KnotYoutube.configure({ nocookie: true }),
     // Smart quotes, dashes and arrows
     Typography,
     Placeholder.configure({ placeholder: "Start typing..." }),

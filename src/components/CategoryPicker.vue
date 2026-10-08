@@ -68,7 +68,7 @@ function onEnter() {
           @click="model = null"
         >
           <Icon icon="lucide:check" :class="{ invisible: model !== null }" />
-          <span class="text-base-content/60">No category</span>
+          <span class="text-soft">No category</span>
         </button>
       </li>
       <li v-for="c in filtered" :key="c.id">

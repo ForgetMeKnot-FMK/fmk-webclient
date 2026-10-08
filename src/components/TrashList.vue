@@ -44,7 +44,7 @@ async function restore(id: string) {
     <span class="loading loading-spinner"></span>
   </div>
   <div v-if="error" role="alert" class="alert mb-4">{{ error }}</div>
-  <p v-if="!loading && !items.length" class="text-base-content/60">The trash is empty.</p>
+  <p v-if="!loading && !items.length" class="text-soft">The trash is empty.</p>
   <div ref="area">
     <div :style="layout.boardStyle">
       <VirtualMasonry

@@ -176,7 +176,7 @@ watchEffect(() => {
           ></span
           >{{ title.after }}
         </h2>
-        <span class="ml-auto shrink-0 text-sm text-base-content/60">{{ status }}</span>
+        <span class="ml-auto shrink-0 text-sm text-soft">{{ status }}</span>
         <div
           class="order-last basis-full flex items-center justify-between gap-1 sm:order-none sm:basis-auto sm:gap-2"
         >
@@ -185,7 +185,7 @@ watchEffect(() => {
             <KnotActions v-model:meta="meta" />
             <KnotMenu v-model:meta="meta" no-info>
               <li>
-                <button class="text-error" @click="openDelete">
+                <button class="hover:bg-error hover:text-error-content" @click="openDelete">
                   <Icon icon="lucide:trash-2" /> Delete
                 </button>
               </li>
@@ -205,14 +205,14 @@ watchEffect(() => {
             <div role="tablist" class="tabs tabs-box tabs-sm flex-nowrap whitespace-nowrap">
               <a
                 role="tab"
-                class="tab"
+                class="tab text-soft"
                 :class="{ 'tab-active': mode === 'rich' }"
                 @click="setMode('rich')"
                 >Rich</a
               >
               <a
                 role="tab"
-                class="tab"
+                class="tab text-soft"
                 :class="{ 'tab-active': mode === 'plain' }"
                 @click="setMode('plain')"
                 >Plain</a
@@ -237,7 +237,7 @@ watchEffect(() => {
       <slot />
       <div
         v-if="meta && (meta.archived || category || labels.length || meta.tags.length)"
-        class="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/60"
+        class="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-soft"
         data-editor-taxonomy
       >
         <span v-if="meta.archived" class="inline-flex items-center gap-1">

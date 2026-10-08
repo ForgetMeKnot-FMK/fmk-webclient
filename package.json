@@ -16,7 +16,8 @@
     "test:unit": "vitest",
     "test:e2e": "playwright test",
     "seed:test-users": "bun scripts/seed-test-users.ts",
-    "ci": "bun run type-check && oxlint . && eslint . && bun run lint:md && bun run build-only && vitest run && playwright test"
+    "ci": "bun run type-check && oxlint . && eslint . && bun run lint:md && bun run build-only && vitest run && playwright test",
+    "icons": "bun scripts/app-icon.ts && pwa-assets-generator"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -68,9 +69,14 @@
     "uuid": "^14.0.2",
     "vue": "^3.5.42",
     "vue-draggable-plus": "^0.6.1",
-    "vue-router": "^5.3.1"
+    "vue-router": "^5.3.1",
+    "workbox-core": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-window": "^7.4.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
     "@iconify-json/lucide": "^1.2.140",
     "@iconify-json/tabler": "^1.2.41",
     "@iconify/types": "^2.0.0",
@@ -81,6 +87,7 @@
     "@tsconfig/node24": "^24.0.5",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^24.13.4",
+    "@vite-pwa/assets-generator": "^2.0.0",
     "@vitejs/plugin-vue": "^6.0.8",
     "@vue/eslint-config-typescript": "^14.9.0",
     "@vue/tsconfig": "^0.9.1",
@@ -97,6 +104,7 @@
     "tailwindcss": "^4.3.3",
     "typescript": "npm:typescript-native-bridge@latest",
     "vite": "^8.2.2",
+    "vite-plugin-pwa": "^2.0.0",
     "vite-plugin-vue-devtools": "^8.2.1",
     "vitest": "^5.0.3",
     "vue-eslint-parser": "^10.4.1",

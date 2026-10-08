@@ -77,7 +77,7 @@ const sections = [
       </ul>
 
       <ul class="menu w-full is-drawer-close:hidden">
-        <li class="menu-title flex-row items-center justify-between">
+        <li class="menu-title text-soft flex-row items-center justify-between">
           Categories
           <button
             v-if="categories.length"
@@ -92,7 +92,7 @@ const sections = [
       </ul>
 
       <ul v-if="labels.length" class="menu w-full is-drawer-close:hidden">
-        <li class="menu-title flex-row items-center justify-between">
+        <li class="menu-title text-soft flex-row items-center justify-between">
           Labels
           <button class="btn btn-ghost btn-xs btn-square" title="Edit labels" @click="editing = 'labels'">
             <Icon icon="lucide:pencil" />
@@ -107,7 +107,7 @@ const sections = [
       </ul>
 
       <ul v-if="allTags.length" class="menu w-full is-drawer-close:hidden">
-        <li class="menu-title">Tags</li>
+        <li class="menu-title text-soft">Tags</li>
         <li v-for="t in allTags" :key="t">
           <RouterLink :to="{ query: { tag: t } }" :aria-current="isActive({ tag: t }) ? 'page' : false">
             <Icon icon="lucide:hash" />

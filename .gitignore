@@ -50,4 +50,7 @@ playwright-report/
 # Per-iteration working notes (kept local)
 /docs/iterations
 
+.env
 /docs/SWP.pdf
+# HTTPS certificate and key for the dev server (see DEV_HTTPS_URL)
+/certs

@@ -41,7 +41,7 @@ async function confirmLogout() {
       </div>
     </div>
     <ul tabindex="0" class="menu dropdown-content bg-base-100 rounded-box z-30 w-52 p-2 shadow-md">
-      <li v-if="profile.profile" class="menu-title truncate">{{ profile.profile.name }}</li>
+      <li v-if="profile.profile" class="menu-title text-soft truncate">{{ profile.profile.name }}</li>
       <li v-for="l in links" :key="l.to" class="sm:hidden">
         <RouterLink :to="l.to" exact-active-class="menu-active" @click="closeMenu">
           {{ l.label }}
@@ -51,7 +51,7 @@ async function confirmLogout() {
         <RouterLink to="/settings" @click="closeMenu"><Icon icon="lucide:settings" />Settings</RouterLink>
       </li>
       <li>
-        <button class="text-error" @click="closeMenu(), confirm?.showModal()">
+        <button class="hover:bg-error hover:text-error-content" @click="closeMenu(), confirm?.showModal()">
           <Icon icon="lucide:log-out" />Logout
         </button>
       </li>
@@ -61,7 +61,7 @@ async function confirmLogout() {
       <div class="modal-box">
         <h3 class="text-lg font-bold">Log out?</h3>
         <p class="py-4">You'll need your password to log in again on this device.</p>
-        <div v-if="outbox.count" role="alert" class="alert alert-warning alert-soft">
+        <div v-if="outbox.count" role="alert" class="alert alert-warning">
           {{ outbox.count }} change(s) haven't reached the server yet. They will be lost.
         </div>
         <div class="modal-action">

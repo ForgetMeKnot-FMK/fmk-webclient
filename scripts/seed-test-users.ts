@@ -23,8 +23,9 @@ const PASSWORD = "test1234";
 const BASE_URL = `${process.env.VITE_API_BASE_URL}/api/v1`;
 const RESET = process.argv.includes("--reset");
 
-// `types`: knots of every type (images, SVGs, several images, checklists...), see TYPED_NOTES
-type Seed = { count: number; pinned: number; colors: boolean; types?: boolean };
+// `types`: knots of every type (images, SVGs, several images, checklists...), see TYPED_NOTES.
+// `embeds`: knots with YouTube embeds, see EMBED_NOTES
+type Seed = { count: number; pinned: number; colors: boolean; types?: boolean; embeds?: boolean };
 const USERS: { name: string; username: string; seed: Seed }[] = [
   { name: "Test Zero", username: "test0", seed: { count: 0, pinned: 0, colors: false } },
   { name: "Test One", username: "test1", seed: { count: 3, pinned: 0, colors: false } },
@@ -34,6 +35,7 @@ const USERS: { name: string; username: string; seed: Seed }[] = [
   { name: "Test Five", username: "test5", seed: { count: 200, pinned: 12, colors: true } },
   { name: "Test Six", username: "test6", seed: { count: 18, pinned: 3, colors: true, types: true } },
   { name: "Test Seven", username: "test7", seed: { count: 120, pinned: 10, colors: true, types: true } },
+  { name: "Test Eight", username: "test8", seed: { count: 10, pinned: 2, colors: true, embeds: true } },
 ];
 
 // Same names as KNOT_COLORS in src/lib/FMK/colors.ts
@@ -511,9 +513,34 @@ const TYPED_NOTES: TypedNote[] = [
   { md: () => `- [x] Boxes\n- [x] Movers\n- [x] Keys back`, tags: ["moving"], labels: ["home"], category: "lists", sortChecked: true, groupChecked: true, archived: true },
 ];
 
+// --- Embed knots (test8): YouTube embeds, alone and with other content ---
+
+// `:::youtube {src="..."} :::` is the rich editor's Markdown for an embed (@tiptap/extension-youtube).
+// Blender's open movies: free to share, and unlikely to be taken down
+const yt = (id: string, start?: number) =>
+  `:::youtube {src="https://www.youtube.com/watch?v=${id}"${start ? ` start="${start}"` : ""}} :::`;
+const BUNNY = "aqz-KE-bpKQ";
+const SINTEL = "eRsGyueVLvQ";
+const STEEL = "R6MlUcmOul8";
+const LAUNDROMAT = "Y-rmzh0PI3c";
+
+const EMBED_NOTES: TypedNote[] = [
+  { md: () => `# Big Buck Bunny\n\n${yt(BUNNY)}\n\nThe short with the rabbit. Good for testing a plain embed.`, tags: ["video"], labels: ["ideas"], category: "reading" },
+  { md: () => `# Sintel, from the fight\n\n${yt(SINTEL, 300)}\n\nStarts five minutes in.`, tags: ["video"], labels: ["personal"], category: "reading", color: "info" },
+  { md: () => `# Open movies\n\n${yt(STEEL)}\n\n${yt(LAUNDROMAT)}\n\nTwo in one knot.`, tags: ["video", "list"], labels: ["ideas"], category: "reading" },
+  { md: (i) => `# Lake, then a film\n\n${i("lake")}\n\n${yt(BUNNY)}\n\nThe photo is the cover; the embed comes after.`, tags: ["video", "photo"], labels: ["personal"], category: "photos" },
+  { md: () => `# Movie night\n\n${yt(SINTEL)}\n\n- [ ] Popcorn\n- [ ] Blanket\n- [x] Pick the film`, tags: ["video", "weekend"], labels: ["home"], category: "lists", sortChecked: true, groupChecked: true },
+  { md: () => `# Runtimes\n\n| Film | Minutes |\n| --- | --- |\n| Big Buck Bunny | 10 |\n| Tears of Steel | 12 |\n\n${yt(STEEL)}`, tags: ["video", "reference"], labels: ["work"], category: "reading" },
+  { md: () => `# Folded away\n\n:::details\n\n:::detailsSummary\n\nWatch\n\n:::\n\n:::detailsContent\n\n${yt(LAUNDROMAT)}\n\n:::\n\n:::`, tags: ["video"], labels: ["ideas"], category: "reading" },
+  { md: () => `${yt(BUNNY)}\n\nNo title line: the card shows this caption.`, tags: ["video"], labels: [], category: null },
+  { md: () => `# Tears of Steel, the ending\n\n${yt(STEEL, 600)}\n\nMath for the frame rate: $24 \\times 60 = 1440$ frames a minute.`, tags: ["video", "math"], labels: ["work"], category: "projects", color: "accent" },
+  { md: () => `# Watched\n\n${yt(LAUNDROMAT)}\n\nSeen it; kept for later.`, tags: ["video"], labels: ["personal"], category: "reading", archived: true },
+];
+
 /**
  * Seeds knots of every type for the newer test users: image knots with covers, SVGs,
- * several images, checklists with their toggles, rich text, archived knots.
+ * several images, checklists with their toggles, rich text, archived knots. With
+ * `notes`, other knots of the same kind (the YouTube embeds of EMBED_NOTES).
  *
  * 1. Make the images (`imagePool`) and save the labels and categories.
  * 2. For each knot (TYPED_NOTES in a loop; later rounds get a number on their title):
@@ -526,9 +553,16 @@ const TYPED_NOTES: TypedNote[] = [
  * @param {Uint8Array} masterKey The user's master key
  * @param {Seed} seed How many, pinned, colors
  * @param {string} username For the random colors (same on every run)
+ * @param {TypedNote[]} [notes] The knots to make, in a loop (default: TYPED_NOTES)
  * @returns {Promise<void>} Resolves once all are seeded
  */
-async function seedTypedKnots(token: string, masterKey: Uint8Array, { count, pinned, colors }: Seed, username: string) {
+async function seedTypedKnots(
+  token: string,
+  masterKey: Uint8Array,
+  { count, pinned, colors }: Seed,
+  username: string,
+  notes: TypedNote[] = TYPED_NOTES,
+) {
   const random = rng([...username].reduce((a, c) => a + c.charCodeAt(0), 0));
   const ids = await seedUserAttributes(token, masterKey);
   const pool = imagePool();
@@ -545,7 +579,7 @@ async function seedTypedKnots(token: string, masterKey: Uint8Array, { count, pin
 
   const now = Date.now();
   for (let i = 0; i < count; i++) {
-    const note = TYPED_NOTES[i % TYPED_NOTES.length]!;
+    const note = notes[i % notes.length]!;
     const used: string[] = [];
     const placeholder = (name: string) => (used.push(name), `@@${name}@@`);
     let md = note.md(placeholder);
@@ -553,7 +587,7 @@ async function seedTypedKnots(token: string, masterKey: Uint8Array, { count, pin
       const p = pool[name]!;
       md = md.replace(`@@${name}@@`, `![${name}](fmk:img/${await imageId(name)}?w=${p.w}&h=${p.h})`);
     }
-    const copy = Math.floor(i / TYPED_NOTES.length);
+    const copy = Math.floor(i / notes.length);
     if (copy) md = md.replace(/^(#.*|- \[[ x]\] .*)$/m, (line) => `${line} (${copy + 1})`);
 
     const first = used[0];
@@ -623,7 +657,8 @@ async function setUp({ name, username, seed }: (typeof USERS)[number]) {
   if (rows.length) return console.log(`${username}: already has ${rows.length} knot(s), skipped`);
   if (!seed.count) return console.log(`${username}: ready (no knots)`);
 
-  if (seed.types) await seedTypedKnots(token, masterKey, seed, username);
+  if (seed.embeds) await seedTypedKnots(token, masterKey, seed, username, EMBED_NOTES);
+  else if (seed.types) await seedTypedKnots(token, masterKey, seed, username);
   else await seedKnots(token, masterKey, seed, username);
   console.log(`${username}: seeded ${seed.count} knot(s)`);
 }

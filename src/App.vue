@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ThemePicker from "@/components/ThemePicker.vue";
 import ToastHost from "@/components/ToastHost.vue";
+import UpdatePrompt from "@/components/UpdatePrompt.vue";
 import UserMenu from "@/components/UserMenu.vue";
 import { onUnauthorized } from "@/lib/FMK/api";
 import { useSessionStore } from "@/stores/session";
@@ -132,8 +133,8 @@ onUnauthorized((rejected) => {
             v-for="l in links"
             :key="l.to"
             :to="l.to"
-            class="btn btn-ghost btn-sm not-[.btn-disabled]:text-soft"
-            exact-active-class="btn-disabled"
+            class="btn btn-ghost btn-sm not-[.btn-active]:text-soft"
+            exact-active-class="btn-active pointer-events-none"
           >
             {{ l.label }}
           </RouterLink>
@@ -171,5 +172,7 @@ onUnauthorized((rejected) => {
       <RouterView />
     </main>
     <ToastHost />
+    <!-- The service worker, and the offer of a new version -->
+    <UpdatePrompt />
   </div>
 </template>

@@ -14,18 +14,28 @@ import { useEditor } from "@tiptap/vue-3";
 import { useMediaQuery } from "@vueuse/core";
 import { Pane, Splitpanes } from "splitpanes";
 import "splitpanes/dist/splitpanes.css";
-import { computed, defineAsyncComponent, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 
 // Loaded when the Preview is first shown
 const EditorVisualizer = defineAsyncComponent(() => import("@/components/EditorVisualizer.vue"));
 
 // initial is set when opening an existing knot; omitted for a new one. start: how a new knot
-// starts (a checklist, or with images picked from the new-knot menu)
+// starts (a checklist, with images picked from the new-knot menu, or with a share)
 const props = defineProps<{
   initialMarkdown: string;
   initial?: AutosaveInitial;
-  start?: { type: "checklist" } | { type: "image"; files: File[] };
+  start?:
+    | { type: "checklist" }
+    | { type: "image"; files: File[] }
+    | { type: "shared"; markdown: string; files: File[] };
 }>();
 // A new knot got its id from the first save; `reload`: open the knot again, as the server has it
 const emit = defineEmits<{ created: [id: string]; reload: [] }>();
@@ -87,6 +97,13 @@ const {
   adoptMeta,
   cover,
 } = useAutosave(markdown, () => editorPane.value?.$el, props.initial, lock.editable);
+// Saving from outside the editor (an app update reloads the page after it)
+const saveHere = async () => {
+  await process();
+  await idle();
+};
+knots.setOpenSave(saveHere);
+onBeforeUnmount(() => knots.setOpenSave(null));
 // Adding an image counts the cover's thumbnail against the knot's quota too
 watch(
   editor,
@@ -113,6 +130,25 @@ watch(
   },
   { once: true },
 );
+/**
+ * A knot from a share (ShareView's Edit): the shared images first (the first is the cover),
+ * then the text. Put in once the editor's Markdown is ready, so it counts as an edit and is
+ * saved like typing (also when the editor is closed at once).
+ */
+const shared = props.start?.type === "shared" ? props.start : null;
+if (shared) {
+  const stop = watch(markdown, async (md) => {
+    const e = editor.value;
+    if (md === null || !e) return;
+    stop();
+    if (shared.markdown) e.commands.setContent(shared.markdown, { contentType: "markdown" });
+    if (!shared.files.length) return;
+    e.commands.focus("start");
+    await insertImageFiles(e, shared.files);
+    // Only images: a line for a caption, as for an image knot
+    if (!shared.markdown) e.chain().focus("end").insertContent({ type: "paragraph" }).run();
+  });
+}
 // The folds follow the toggles and the device's fold state
 watch(
   () => [meta.value.sortChecked, meta.value.groupChecked, settings.isFolded(foldKey())],
@@ -255,9 +291,9 @@ const transitionName = computed(() => (doc.value ? `knot-${doc.value.id}` : unde
         :title="title"
         :read-only="readOnly"
         :style="{ '--knot-vt': transitionName }"
-        class="knot-vt h-full overflow-hidden"
+        class="knot-vt h-full overflow-clip"
       >
-        <div v-if="conflict" role="alert" class="alert alert-warning alert-soft flex-wrap" data-conflict>
+        <div v-if="conflict" role="alert" class="alert alert-warning flex-wrap" data-conflict>
           <span class="flex-1">This knot was changed on another device. Your edits aren't saved.</span>
           <div class="flex flex-wrap gap-2">
             <button class="btn btn-sm" @click="emit('reload')">Load theirs</button>
@@ -268,7 +304,7 @@ const transitionName = computed(() => (doc.value ? `knot-${doc.value.id}` : unde
         <div
           v-else-if="!lock.editable.value"
           role="alert"
-          class="alert alert-info alert-soft flex-wrap"
+          class="alert alert-info flex-wrap"
           data-locked
         >
           <span class="flex-1">

@@ -101,3 +101,18 @@ test("102. the home page says what the app is, and leads to register or log in",
   await page.locator("main").getByRole("link", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test("134. the browser tab shows the app's name and its knot icon", async ({ page, request }) => {
+  await page.goto("/home");
+  await expect(page).toHaveTitle("ForgetMeKnot");
+  // Every icon the page points to is there, with the right type
+  const icons = await page.locator("link[rel=icon], link[rel=apple-touch-icon]").evaluateAll((links) =>
+    links.map((l) => (l as HTMLLinkElement).href),
+  );
+  expect(icons).toHaveLength(3);
+  for (const href of icons) {
+    const res = await request.get(href);
+    expect(res.ok(), href).toBe(true);
+    expect(res.headers()["content-type"], href).toMatch(/^image\//);
+  }
+});

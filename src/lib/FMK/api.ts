@@ -180,10 +180,14 @@ const api: FMKAPI = {
  * Auth
  */
 
-// What login or registration is doing, for showing progress (`onStep`):
+// What login, registration or a password change is doing, for showing progress (`onStep`):
 // prelogin: fetching the KDF settings; derive: Argon2 (the slow part); verify: /login;
-// unlock: opening the keys and the session; send: /register
-export type AuthStep = "prelogin" | "derive" | "verify" | "unlock" | "send";
+// unlock: opening the keys and the session; send: /register; save: PUT /user/password
+export type AuthStep = "prelogin" | "derive" | "verify" | "unlock" | "send" | "save";
+
+// Why a password change failed: the current password is wrong (the server checked it), or
+// the server couldn't be reached or refused for another reason
+export type PasswordChangeError = { message: "wrong password" | "no connection" };
 
 // `/prelogin` response: the KDF parameters the user registered with
 type PreloginResponse = {
@@ -386,4 +390,76 @@ const verifyAndUnlock = async (
   return openLoginResponse(masterSecret, loginResponse);
 };
 
-export { api, ApiError, login, onUnauthorized, register };
+/**
+ * Changes the logged-in user's password. The master key stays the same, so no data changes:
+ * it is only wrapped again, with the key the new password gives.
+ *
+ * 1. `/prelogin`: the current KDF settings. Argon2 of the current password gives the auth hash
+ *    the server checks (the password itself never leaves the device).
+ * 2. Argon2 of the new password, with a new salt: a new auth hash, the master key wrapped
+ *    again, and a new X25519 key pair (its only use is sealing the session id at login, and
+ *    the old private key isn't kept on the device).
+ * 3. `PUT /user/password`. The server checks the current hash (403 when wrong), saves the rest,
+ *    and ends the user's other sessions.
+ *
+ * Example: `changePassword("ana", "old pass 1", "new pass 2", key)` resolves to 2 when two
+ * other devices were logged out.
+ *
+ * @param {string} username The user's username (the KDF settings are found by it)
+ * @param {string} current The current password
+ * @param {string} next The new password
+ * @param {Uint8Array} masterKey The account's master key (not wiped: it stays in use)
+ * @param {(step: AuthStep) => void} [onStep] Called as each step starts, for showing progress
+ * @returns {Promise<number>} How many other sessions ended
+ * @throws {PasswordChangeError} `wrong password`, or `no connection`
+ */
+const changePassword = async (
+  username: string,
+  current: string,
+  next: string,
+  masterKey: Uint8Array,
+  onStep?: (step: AuthStep) => void,
+): Promise<number> => {
+  const failed = (e: unknown): PasswordChangeError => {
+    const wrong = e instanceof ApiError && e.status === 403;
+    console.error("[password]", wrong ? "wrong password" : "failed", e);
+    return { message: wrong ? "wrong password" : "no connection" };
+  };
+
+  onStep?.("prelogin");
+  let prelogin: PreloginResponse;
+  try {
+    prelogin = await api.post<PreloginResponse>("/prelogin", { username }, { auth: false });
+  } catch (e) {
+    throw failed(e);
+  }
+
+  onStep?.("derive");
+  const masterSecret = await generateMasterSecret(
+    current,
+    b64dec(prelogin.kdf_salt),
+    prelogin.kdf_iterations,
+    prelogin.kdf_mem_kib,
+    prelogin.kdf_algo,
+  );
+  let currentAuthHash: string;
+  try {
+    currentAuthHash = b64enc(generateAuthHash(masterSecret));
+  } finally {
+    wipe(masterSecret);
+  }
+  const fresh = await generateUserEncryptionData(next, masterKey);
+
+  onStep?.("save");
+  try {
+    const res = await api.put<{ ended: number }>("/user/password", {
+      current_auth_hash: currentAuthHash,
+      ...fresh,
+    });
+    return res.ended;
+  } catch (e) {
+    throw failed(e);
+  }
+};
+
+export { api, ApiError, changePassword, login, onUnauthorized, register };

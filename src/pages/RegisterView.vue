@@ -35,9 +35,11 @@ async function register() {
     <div class="card card-border bg-base-100 w-full max-w-sm">
       <!-- Registered: a welcome, and the way to log in (with the username filled in) -->
       <div v-if="created" class="card-body items-center text-center gap-4" data-registered>
-        <Icon icon="lucide:circle-check" class="size-12 text-success" />
+        <span class="rounded-full bg-success p-3 text-success-content">
+          <Icon icon="lucide:check" class="size-8" />
+        </span>
         <h2 class="card-title">Your account is ready</h2>
-        <p class="text-base-content/70">Welcome, {{ name }}. Log in to tie your first knot.</p>
+        <p class="text-soft">Welcome, {{ name }}. Log in to tie your first knot.</p>
         <RouterLink :to="{ path: '/login', query: { username } }" class="btn btn-primary w-full">
           Log in
         </RouterLink>
@@ -45,7 +47,7 @@ async function register() {
       <form v-else class="card-body gap-4" @submit.prevent="register">
         <h2 class="card-title">Register</h2>
         <fieldset class="fieldset" :disabled="!!step">
-          <label class="label" for="name">Name</label>
+          <label class="label text-soft" for="name">Name</label>
           <input
             id="name"
             v-model="name"
@@ -58,7 +60,7 @@ async function register() {
             maxlength="50"
           />
           <p class="validator-hint hidden">Must be 2 to 50 characters</p>
-          <label class="label" for="username">Username</label>
+          <label class="label text-soft" for="username">Username</label>
           <input
             id="username"
             v-model="username"
@@ -76,7 +78,7 @@ async function register() {
             Must be 3 to 12 characters, starting with a letter, containing only letters, numbers or
             dash
           </p>
-          <label class="label" for="password">Password</label>
+          <label class="label text-soft" for="password">Password</label>
           <input
             id="password"
             v-model="password"
@@ -93,7 +95,7 @@ async function register() {
             At least 8 characters, including a number and a lowercase letter
           </p>
         </fieldset>
-        <div v-if="failed" role="alert" class="alert alert-error alert-soft text-sm">
+        <div v-if="failed" role="alert" class="alert alert-error text-sm">
           Couldn't create the account. The username may be taken.
         </div>
         <button type="submit" class="btn" :disabled="!!step">Register</button>
