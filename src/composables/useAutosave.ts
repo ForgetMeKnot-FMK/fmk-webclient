@@ -65,7 +65,7 @@ export type AutosaveInitial = {
  *    Later saves update it (PUT).
  * 4. The knot's attributes (title, preview, pin, color, labels...) are saved
  *    after it, only when they changed.
- * 5. Saves run one at a time. A failed save sets `status` to "Couldn't save",
+ * 5. Saves run one at a time. A failed save sets `status` to "Couldn't save, came loose",
  *    and the next trigger tries again.
  * 6. An update says which revision of the knot it is based on. If another
  *    device saved the knot since (409), saving stops, the local text stays,
@@ -428,11 +428,12 @@ export function useAutosave(
   });
 
   const status = computed(() => {
-    if (saving.value) return "Saving…";
-    if (conflict.value) return "Not saved";
-    if (failed.value) return "Couldn't save";
-    if (waiting.value) return "Saved on this device";
-    return editedAt.value ? `Edited ${editedAgo.value}` : "";
+    // The plain fact first, then the thread (see docs/plans/knot-motifs.md)
+    if (saving.value) return "Tying it up…";
+    if (conflict.value) return "Not saved, tangled with another device";
+    if (failed.value) return "Couldn't save, came loose";
+    if (waiting.value) return "Tied on this device, will sync";
+    return editedAt.value ? `Tied ${editedAgo.value}` : "";
   });
 
   // Edits not saved yet (content or attributes)

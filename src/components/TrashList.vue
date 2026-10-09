@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KnotLoader from "@/components/KnotLoader.vue";
 import KnotCardBody from "@/components/KnotCardBody.vue";
 import { cardColorClass } from "@/lib/FMK/colors";
 import VirtualMasonry from "@/components/VirtualMasonry.vue";
@@ -41,10 +42,10 @@ async function restore(id: string) {
 
 <template>
   <div v-if="loading" class="flex justify-center">
-    <span class="loading loading-spinner"></span>
+    <KnotLoader class="text-base-content" />
   </div>
   <div v-if="error" role="alert" class="alert mb-4">{{ error }}</div>
-  <p v-if="!loading && !items.length" class="text-soft">The trash is empty.</p>
+  <p v-if="!loading && !items.length" class="text-soft">The trash is empty. Every knot holds.</p>
   <div ref="area">
     <div :style="layout.boardStyle">
       <VirtualMasonry
@@ -56,7 +57,7 @@ async function restore(id: string) {
         <template #default="{ item: k }">
           <div
             class="card card-border"
-            :class="cardColorClass(k.color, 'bg-base-200/40 border-base-content/10')"
+            :class="cardColorClass(k.color, 'bg-base-200/40 border-base-content/40')"
             data-trash-item
           >
             <div class="card-body gap-2 p-6 pb-2">

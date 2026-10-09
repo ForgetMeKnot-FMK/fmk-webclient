@@ -43,7 +43,7 @@ for (const width of [320, 360, 412])
     await editor(page).locator("p").last().click();
     await page.keyboard.type(" edited");
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.getByText(/Edited/)).toBeVisible(); // status shown: the header's widest state
+    await expect(page.getByText(/^Tied /)).toBeVisible(); // status shown: the header's widest state
     await fits(page, "editor");
     // Every header control on screen (closed menus are transparent but still laid out: skip them)
     const offscreen = await page.evaluate((vw) =>

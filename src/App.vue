@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppIcon from "@/components/AppIcon.vue";
 import ThemePicker from "@/components/ThemePicker.vue";
 import ToastHost from "@/components/ToastHost.vue";
 import UpdatePrompt from "@/components/UpdatePrompt.vue";
@@ -35,7 +36,8 @@ const links = computed(() =>
 // Not offered where unsupported (e.g. Safari on iPhone)
 const { isFullscreen, isSupported: canFullscreen, toggle: toggleFullscreen } = useFullscreen();
 
-// The logo always reads "ForgetMeKnot". With LOGO_FOLDS on, it would show that for a moment
+// The logo is the app's icon (AppIcon, in the theme's colors), then "ForgetMeKnot" ("FMK" on phones, where the bar is
+// tight). With LOGO_FOLDS on, it would show that for a moment
 // when the app starts and after each login, then fold its lowercase letters away to "FMK"
 const LOGO_FOLDS = false;
 const LOGO = ["F", "orget", "M", "e", "K", "not"];
@@ -95,7 +97,9 @@ onUnauthorized((rejected) => {
         >
           <Icon icon="lucide:panel-left-open" />
         </label>
-        <RouterLink :to="homeRoute">
+        <RouterLink :to="homeRoute" class="flex items-center gap-1 pl-2 max-[380px]:pl-1">
+          <!-- The app's icon (the favicon's knot), in the theme's colors -->
+          <AppIcon class="size-7 shrink-0" />
           <span
             class="logo text-2xl max-[380px]:text-lg sm:text-3xl px-2 max-[380px]:px-1"
             aria-label="ForgetMeKnot"
@@ -110,7 +114,9 @@ onUnauthorized((rejected) => {
                   ? i % 2 && logoShort
                     ? 'max-w-0 opacity-0'
                     : 'overflow-x-clip max-w-[5em]'
-                  : ''
+                  : i % 2
+                    ? 'max-sm:hidden'
+                    : ''
               "
               >{{ part }}</span
             >

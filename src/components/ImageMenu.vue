@@ -3,11 +3,11 @@ import { Icon } from "@iconify/vue/offline";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/vue-3";
 import { BubbleMenu } from "@tiptap/vue-3/menus";
-import { bubbleMenuOptions } from "@/lib/editor";
+import { bubbleMenuOptions, mediaAnchor } from "@/lib/editor";
 
-// Shown when an image is selected: move it up or down (its order picks the knot's cover: the
-// first image), and give it back its own size after a resize. Dragging works too, but not well
-// on touch
+// Shown when an image is selected, just above it and centered on it (`mediaAnchor`): move it
+// up or down (its order picks the knot's cover: the first image), and give it back its own
+// size after a resize. Dragging works too, but not well on touch
 const props = defineProps<{ editor: Editor }>();
 
 /**
@@ -50,6 +50,7 @@ const canMove = (e: Editor, dir: -1 | 1) => {
     :editor="editor"
     plugin-key="imageMenu"
     :should-show="({ editor: e, state }) => e.isEditable && state.selection instanceof NodeSelection && state.selection.node.type.name === 'image'"
+    :get-referenced-virtual-element="() => mediaAnchor(editor)"
     :options="bubbleMenuOptions('top')"
   >
     <div class="join rounded-box bg-base-200 p-1 shadow-md" data-image-menu>

@@ -30,7 +30,7 @@ const archivedMark = computed(() => props.card.archived && route.query.archive !
     <Icon icon="lucide:archive" class="shrink-0" /> Archived
   </p>
   <p v-if="category" class="flex items-center gap-1 text-xs text-soft" data-category>
-    <Icon icon="lucide:folder" class="shrink-0" />
+    <Icon icon="lucide:shopping-basket" class="shrink-0" />
     <span class="truncate">{{ category }}</span>
   </p>
   <!-- Softer than full black: weight carries the title, like Keep -->

@@ -106,7 +106,7 @@ test("136. offline, the installed app starts, shows the kept knots, and sends a 
   await editor(page).click();
   await page.keyboard.type("Written offline\nbody");
   await page.keyboard.press("ControlOrMeta+s");
-  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
 
   await setOffline(context, api, false);
   await expect.poll(() => api.find("POST", "/knot").length).toBe(2);
@@ -166,7 +166,7 @@ test("138. a share opens Edit or Quick save; both make a knot of the text, the l
   await share(page, { text: "Read later https://example.com/a", url: "https://example.com/a", images: [testImage("small.png")] });
   await view.getByRole("button", { name: "Quick save" }).click();
   await expect(page).toHaveURL(/\/knots$/);
-  await expect(page.locator("[data-toast]")).toContainText("Saved to your knots");
+  await expect(page.locator("[data-toast]")).toContainText("Tied to your knots");
   await expect(card(page, "Read later").locator("[data-cover] img")).toHaveAttribute("src", /^blob:/);
   api.masterKey = await clientMasterKey(page);
   const attrs = api.open(api.attrs.get("k2")!, "knot_attributes") as { title: string };

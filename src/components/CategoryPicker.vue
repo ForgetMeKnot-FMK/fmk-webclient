@@ -39,7 +39,7 @@ async function create() {
     if (id) model.value = id;
     query.value = "";
   } catch {
-    toasts.error("Couldn't create the category.");
+    toasts.error("Couldn't create the basket.");
   }
 }
 
@@ -68,7 +68,7 @@ function onEnter() {
           @click="model = null"
         >
           <Icon icon="lucide:check" :class="{ invisible: model !== null }" />
-          <span class="text-soft">No category</span>
+          <span class="text-soft">No basket</span>
         </button>
       </li>
       <li v-for="c in filtered" :key="c.id">
@@ -78,13 +78,13 @@ function onEnter() {
           @click="model = c.id"
         >
           <Icon icon="lucide:check" class="shrink-0" :class="{ invisible: model !== c.id }" />
-          <Icon icon="lucide:folder" class="shrink-0 opacity-50" />
+          <Icon icon="lucide:shopping-basket" class="shrink-0 opacity-50" />
           <span class="truncate">{{ query.trim() ? pathText(c.path) : c.name }}</span>
         </button>
       </li>
     </ul>
     <button v-if="canCreate" class="btn btn-ghost btn-sm justify-start" @click="create">
-      <Icon icon="lucide:folder-plus" />
+      <Icon icon="lucide:shopping-basket" />
       <span class="truncate">Create "{{ query.trim() }}"</span>
     </button>
   </div>

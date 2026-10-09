@@ -351,7 +351,7 @@ test("93. a change the server refuses shows a toast, and the card goes back", as
   await card(page, "Alpha").hover();
   await card(page, "Alpha").getByTitle("Pin").click();
   const toast = page.locator("[data-toast]");
-  await expect(toast).toHaveText("Couldn't save that change.");
+  await expect(toast).toHaveText("Couldn't save that change. It slipped loose.");
   await expect(page.locator("section")).toHaveCount(1); // no Pinned section: the pin was undone
   await toast.click();
   await expect(toast).toHaveCount(0);
@@ -395,4 +395,63 @@ test("103. a new account's empty index offers example knots; home leads to the k
   await card(page, "Tables, math and code").locator(".card-title").click();
   await expect(editor(page).locator("table")).toHaveCount(1);
   await expect(editor(page).locator(".katex, [data-type=inline-math]").first()).toBeVisible();
+});
+
+test("146. a card shows a YouTube embed as a badge, on a line of its own", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/editor");
+  await page.getByRole("tab", { name: "Plain" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.insertText(
+    'Movie night\n\n:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" width="919"} :::\n\nSome caption\nSome text here',
+  );
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("POST", /\/attr$/).length).toBe(1);
+  await page.goto("/knots");
+  const preview = card(page, "Movie night").locator(".knot-preview");
+  await expect(preview.locator("[data-youtube]")).toHaveText("YouTube");
+  // Alone on its line
+  await expect(preview.locator("p", { has: page.locator("[data-youtube]") })).toHaveText("YouTube");
+  await expect(preview.locator("p").nth(1)).toHaveText(/^Some caption/);
+  await expect(preview).not.toContainText(":::");
+  await card(page, "Movie night").screenshot({ path: "test-results/youtube-card.png" });
+
+  // After a table: below it, not a row of it
+  await page.goto("/editor");
+  await page.getByRole("tab", { name: "Plain" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.insertText(
+    '# Runtimes\n\n| Film | Minutes |\n| --- | --- |\n| Big Buck Bunny | 10 |\n\n:::youtube {src="https://www.youtube.com/watch?v=R6MlUcmOul8"} :::',
+  );
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("POST", /\/attr$/).length).toBe(2);
+  await page.goto("/knots");
+  const runtimes = card(page, "Runtimes").locator(".knot-preview");
+  await expect(runtimes.locator("table [data-youtube]")).toHaveCount(0);
+  await expect(runtimes.locator("table + p [data-youtube]")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
+  await card(page, "Runtimes").screenshot({ path: "test-results/youtube-table-card.png" });
+});
+
+test("148. a card shows a collapsible section as a heading and an indented block, not its ::: lines", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/editor");
+  await page.getByRole("tab", { name: "Plain" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.insertText(
+    "# Folded away\n\n:::details\n\n:::detailsSummary\n\nWatch\n\n:::\n\n:::detailsContent\n\n" +
+      ':::youtube {src="https://www.youtube.com/watch?v=Y-rmzh0PI3c"} :::\n\nThe laundromat one.\n\n:::\n\n:::\n\nAfter the fold',
+  );
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect.poll(() => api.find("POST", /\/attr$/).length).toBe(1);
+  await page.goto("/knots");
+  const preview = card(page, "Folded away").locator(".knot-preview");
+  await expect(preview).not.toContainText(":::");
+  await expect(preview.locator("[data-fold-summary]")).toHaveText("▾ Watch");
+  const fold = preview.locator("[data-fold]");
+  await expect(fold.locator("[data-youtube]")).toBeVisible();
+  await expect(fold).toContainText("The laundromat one.");
+  await expect(preview.locator("[data-fold] + p")).toHaveText("After the fold"); // after the section
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
+  await card(page, "Folded away").screenshot({ path: "test-results/fold-card.png" });
 });

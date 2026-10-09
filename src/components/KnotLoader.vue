@@ -12,11 +12,17 @@ import { computed, ref } from "vue";
 
 // A loading animation: knots tied one after another along a thread (lib/knotAnimation.ts).
 // One colour, from the theme: the rope's outline is the text colour around it (currentColor),
-// its middle the page background (base-100). Reduced motion shows a still knot
-const { height = 24 } = defineProps<{ height?: number }>();
+// its middle the page background (base-100). Reduced motion shows a still knot.
+// `mode`: "loop" (the default) ties knots over and over; "once" ties one knot and stays tight
+// (the first save); "still" shows the tight knot only (the logo, the lost-address page)
+const { height = 24, mode = "loop" } = defineProps<{
+  height?: number;
+  mode?: "loop" | "once" | "still";
+}>();
 
 const CYCLE_MS = 4000;
 const FRAMES = 120; // 30 per second
+const TIGHT = Math.round(TIGHT_PHASE * FRAMES);
 // Each frame is worked out the first time it shows, then kept (cheap on weak devices)
 const cache = new Map<number, KnotFrame>();
 const frame = (i: number) => {
@@ -25,14 +31,23 @@ const frame = (i: number) => {
   return f;
 };
 
-const still = useMediaQuery("(prefers-reduced-motion: reduce)");
+const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
+const still = computed(() => mode === "still" || reduced.value);
 const index = ref(0);
 let start = 0;
-useRafFn(({ timestamp }) => {
-  start ||= timestamp;
-  index.value = Math.floor((((timestamp - start) % CYCLE_MS) / CYCLE_MS) * FRAMES);
-});
-const current = computed(() => frame(still.value ? Math.round(TIGHT_PHASE * FRAMES) : index.value));
+const { pause } = useRafFn(
+  ({ timestamp }) => {
+    start ||= timestamp;
+    const i = Math.floor((((timestamp - start) % CYCLE_MS) / CYCLE_MS) * FRAMES);
+    if (mode === "once" && (i >= TIGHT || timestamp - start >= CYCLE_MS)) {
+      index.value = TIGHT;
+      return pause();
+    }
+    index.value = i;
+  },
+  { immediate: mode !== "still" },
+);
+const current = computed(() => frame(still.value ? TIGHT : index.value));
 const width = computed(() => (height * VIEW_WIDTH) / VIEW_HEIGHT);
 </script>
 

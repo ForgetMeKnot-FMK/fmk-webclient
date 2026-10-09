@@ -376,7 +376,7 @@ test("90. Delete in the editor's ⋮ menu asks first, saves what's typed, delete
   await expect(page).toHaveURL(/\/editor/);
 
   await openDelete();
-  await dialog.getByRole("button", { name: "Delete" }).click();
+  await dialog.getByRole("button", { name: "Cut loose" }).click();
   await expect(page).toHaveURL(/\/knots$/);
   // Typed but not saved yet: saved first, then deleted (nothing is sent to it afterwards)
   expect(api.summary().filter((c) => !c.startsWith("GET"))).toEqual(["POST /knot", "POST /knot/k1/attr", "DELETE /knot/k1"]);

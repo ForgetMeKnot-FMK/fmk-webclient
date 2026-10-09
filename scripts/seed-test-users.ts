@@ -1,6 +1,6 @@
-// Creates and seeds the manual-testing accounts (test0..test7) against the real API. test6 and
+// Creates and seeds the manual-testing accounts (test0 to test8) against the real API. test6 and
 // test7 get knots of every type (images, SVGs, several images, checklists), which needs
-// ImageMagick (`magick`) to make the images.
+// ImageMagick (`magick`) to make the images. test8 gets knots with YouTube embeds.
 // Idempotent: existing users are logged into, and only seeded when they have no knots.
 // Seeded knots get tags, labels and a category. The labels and categories themselves are
 // saved in the user's user_attributes.

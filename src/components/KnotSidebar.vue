@@ -26,13 +26,13 @@ const isActive = (query: LocationQueryRaw) => {
 
 const views = [
   { label: "All knots", icon: "lucide:layout-grid", query: {} },
-  { label: "Uncategorized", icon: "lucide:folder-x", query: { category: "none" } },
+  { label: "Unsorted", icon: "lucide:line-squiggle", query: { category: "none" } },
 ];
 // Shown as one icon each while collapsed (clicking it expands the sidebar)
 const sections = [
-  { label: "Categories", icon: "lucide:folder-tree" },
-  { label: "Labels", icon: "lucide:tag" },
-  { label: "Tags", icon: "lucide:hash" },
+  { label: "Baskets", icon: "lucide:shopping-basket" },
+  { label: "Ribbons", icon: "lucide:ribbon" },
+  { label: "Stitches", icon: "lucide:hash" },
 ];
 </script>
 
@@ -78,11 +78,11 @@ const sections = [
 
       <ul class="menu w-full is-drawer-close:hidden">
         <li class="menu-title text-soft flex-row items-center justify-between">
-          Categories
+          Baskets
           <button
             v-if="categories.length"
             class="btn btn-ghost btn-xs btn-square"
-            title="Edit categories"
+            title="Edit baskets"
             @click="editing = 'categories'"
           >
             <Icon icon="lucide:pencil" />
@@ -93,21 +93,21 @@ const sections = [
 
       <ul v-if="labels.length" class="menu w-full is-drawer-close:hidden">
         <li class="menu-title text-soft flex-row items-center justify-between">
-          Labels
-          <button class="btn btn-ghost btn-xs btn-square" title="Edit labels" @click="editing = 'labels'">
+          Ribbons
+          <button class="btn btn-ghost btn-xs btn-square" title="Edit ribbons" @click="editing = 'labels'">
             <Icon icon="lucide:pencil" />
           </button>
         </li>
         <li v-for="l in labels" :key="l.id">
           <RouterLink :to="{ query: { label: l.id } }" :aria-current="isActive({ label: l.id }) ? 'page' : false">
-            <Icon icon="lucide:tag" />
+            <Icon icon="lucide:ribbon" />
             <span class="truncate">{{ l.name }}</span>
           </RouterLink>
         </li>
       </ul>
 
       <ul v-if="allTags.length" class="menu w-full is-drawer-close:hidden">
-        <li class="menu-title text-soft">Tags</li>
+        <li class="menu-title text-soft">Stitches</li>
         <li v-for="t in allTags" :key="t">
           <RouterLink :to="{ query: { tag: t } }" :aria-current="isActive({ tag: t }) ? 'page' : false">
             <Icon icon="lucide:hash" />

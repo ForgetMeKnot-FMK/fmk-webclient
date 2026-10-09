@@ -264,7 +264,7 @@ test("74. closing the tab after a failed save asks first; after a good save it d
   api.writesFail = false;
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.attrs.size).toBe(1); // saved, attributes included
-  await expect(page.getByText(/Couldn't save|Saving/)).toHaveCount(0);
+  await expect(page.getByText(/Couldn't save|Tying it up/)).toHaveCount(0);
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => page.isClosed()).toBe(true);
   expect(asked).toEqual(["beforeunload"]); // not asked again

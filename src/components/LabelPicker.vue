@@ -37,7 +37,7 @@ async function create() {
     if (!model.value.includes(id)) model.value = [...model.value, id];
     query.value = "";
   } catch {
-    toasts.error("Couldn't create the label.");
+    toasts.error("Couldn't create the ribbon.");
   }
 }
 
@@ -52,7 +52,7 @@ function onEnter() {
   <div class="flex flex-col gap-2" data-picker="labels">
     <label class="input input-sm w-full">
       <Icon icon="lucide:search" class="opacity-50" />
-      <input ref="input" v-model="query" type="text" placeholder="Enter label name" @keydown.enter.prevent="onEnter" />
+      <input ref="input" v-model="query" type="text" placeholder="Enter ribbon name" @keydown.enter.prevent="onEnter" />
     </label>
     <ul class="max-h-56 overflow-auto">
       <li v-for="l in filtered" :key="l.id">
@@ -68,7 +68,7 @@ function onEnter() {
         </label>
       </li>
       <li v-if="!filtered.length && !canCreate" class="px-1 py-1 text-sm text-soft">
-        No labels yet.
+        No ribbons yet.
       </li>
     </ul>
     <button v-if="canCreate" class="btn btn-ghost btn-sm justify-start" @click="create">

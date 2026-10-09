@@ -78,7 +78,7 @@ export const useKnotsStore = defineStore("knots", () => {
    * before the app reloads into a new version (UpdatePrompt).
    *
    * @returns {Promise<void>} Resolves once saved (a failed save is kept by the outbox, or
-   *   shows "Couldn't save" in the editor)
+   *   shows "Couldn't save, came loose" in the editor)
    */
   async function saveOpen() {
     await openSave?.().catch(() => {});

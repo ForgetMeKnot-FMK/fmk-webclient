@@ -19,11 +19,11 @@ const KNOTS: { md: string; pinned?: boolean; color?: string }[] = [
 
 A note here is a **knot**. Only you can read your knots: they are encrypted on this device before they are saved.
 
-- Pin, color, label and sort knots from each card, or hold a card to select several.
+- Pin, color, sort and tie ribbons on knots from each card, or hold a card to select several.
 - Write in **Rich** mode, or in **Plain** Markdown. Both edit the same text.
 - Changes save by themselves, also offline.
 
-These examples are in the "${CATEGORY}" category. Delete them whenever you like.`,
+These examples are in the "${CATEGORY}" basket. Delete them whenever you like.`,
   },
   {
     md: `# Formatting
@@ -34,7 +34,7 @@ These examples are in the "${CATEGORY}" category. Delete them whenever you like.
 
 - [x] Tie the first knot
 - [ ] Try the Plain tab
-- [ ] Add a label`,
+- [ ] Tie on a ribbon`,
   },
   {
     color: "info",

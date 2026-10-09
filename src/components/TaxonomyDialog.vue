@@ -40,7 +40,7 @@ async function run(change: () => Promise<void>, field?: { value: string }, saved
     await change();
   } catch (e) {
     if (field && saved !== undefined) field.value = saved;
-    toasts.error(e instanceof TaxonomyError ? e.message : "Couldn't save that change.");
+    toasts.error(e instanceof TaxonomyError ? e.message : "Couldn't save that change. It slipped loose.");
   }
 }
 
@@ -64,7 +64,7 @@ const parents = (id: string) => {
     <div class="modal-box flex flex-col gap-4">
       <div class="flex items-center gap-2">
         <h3 class="flex-1 text-lg font-bold">
-          {{ kind === "labels" ? "Edit labels" : "Edit categories" }}
+          {{ kind === "labels" ? "Edit ribbons" : "Edit baskets" }}
         </h3>
         <form method="dialog">
           <button class="btn btn-ghost btn-sm btn-circle" title="Close"><Icon icon="lucide:x" /></button>
@@ -72,7 +72,7 @@ const parents = (id: string) => {
       </div>
 
       <template v-if="kind === 'labels'">
-        <p v-if="!t.labels.value.length" class="text-sm text-soft">No labels yet.</p>
+        <p v-if="!t.labels.value.length" class="text-sm text-soft">No ribbons yet.</p>
         <ul class="flex flex-col gap-2">
           <li v-for="l in t.labels.value" :key="l.id" class="flex items-center gap-2" data-row>
             <div class="dropdown">
@@ -102,12 +102,12 @@ const parents = (id: string) => {
             </button>
           </li>
         </ul>
-        <p class="text-xs text-soft">Deleting a label takes it off its knots.</p>
+        <p class="text-xs text-soft">Deleting a ribbon takes it off its knots.</p>
       </template>
 
       <template v-else-if="kind === 'categories'">
         <p v-if="!t.categories.value.length" class="text-sm text-soft">
-          No categories yet.
+          No baskets yet.
         </p>
         <ul class="flex flex-col gap-2">
           <li
@@ -117,7 +117,7 @@ const parents = (id: string) => {
             :style="{ paddingLeft: `${c.depth}rem` }"
             data-row
           >
-            <Icon icon="lucide:folder" class="shrink-0 opacity-50" />
+            <Icon icon="lucide:shopping-basket" class="shrink-0 opacity-50" />
             <input
               class="input input-sm min-w-0 flex-1"
               :value="c.name"
@@ -155,7 +155,7 @@ const parents = (id: string) => {
           </li>
         </ul>
         <p class="text-xs text-soft">
-          Deleting a category leaves its knots without one. The categories inside it move up.
+          Deleting a basket leaves its knots without one. The baskets inside it move up.
         </p>
       </template>
     </div>

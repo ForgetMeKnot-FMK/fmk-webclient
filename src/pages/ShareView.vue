@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KnotLoader from "@/components/KnotLoader.vue";
 import { DEFAULT_META } from "@/lib/FMK/crypto";
 import { ImageError } from "@/lib/images";
 import { addImage, blobIdsOf, makeCover } from "@/lib/knotImages";
@@ -59,7 +60,7 @@ async function quickSave() {
     const cover = ids[0] ? await makeCover(ids[0], ids).catch(() => null) : null;
     await knots.createKnot(markdown, { ...DEFAULT_META, order: Date.now() }, cover);
     await clearShare();
-    toasts.info("Saved to your knots.");
+    toasts.info("Tied to your knots.");
     await router.replace("/knots");
   } catch {
     toasts.error("Couldn't save the knot.");
@@ -79,7 +80,7 @@ async function discard() {
     <div class="card card-border bg-base-100 w-full max-w-sm" data-share>
       <div class="card-body gap-4">
         <h2 class="card-title">Shared to FMK</h2>
-        <span v-if="loading" class="loading loading-spinner"></span>
+        <KnotLoader v-if="loading" class="text-base-content" />
         <template v-else-if="share">
           <div class="flex flex-col gap-1 text-sm break-words">
             <p v-if="share.title" class="font-semibold">{{ share.title }}</p>

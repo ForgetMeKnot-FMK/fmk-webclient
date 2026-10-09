@@ -27,11 +27,11 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
     <button
       v-if="count === 1"
       class="btn btn-ghost btn-sm text-soft"
-      title="Labels & details"
+      title="Ribbons & details"
       @click="emit('organize')"
     >
-      <Icon icon="lucide:tags" />
-      <span class="hidden sm:inline">Labels</span>
+      <Icon icon="lucide:ribbon" />
+      <span class="hidden sm:inline">Ribbons</span>
     </button>
 
     <button
@@ -71,12 +71,18 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
 
     <dialog ref="confirm" class="modal">
       <div class="modal-box">
-        <h3 class="text-lg font-bold">Delete {{ count }} knot{{ count === 1 ? "" : "s" }}?</h3>
-        <p class="py-4">They go to the Trash, where you can restore them.</p>
+        <h3 class="text-lg font-bold">Cut {{ count === 1 ? "this knot" : `${count} knots` }} loose?</h3>
+        <p class="py-4">
+          {{
+            count === 1
+              ? "It goes to the Trash. You can tie it back from there."
+              : "They go to the Trash. You can tie them back from there."
+          }}
+        </p>
         <div class="modal-action">
           <form method="dialog" class="flex gap-2">
             <button class="btn">Cancel</button>
-            <button class="btn btn-error" @click="emit('delete')">Delete</button>
+            <button class="btn btn-error" @click="emit('delete')">Cut loose</button>
           </form>
         </div>
       </div>

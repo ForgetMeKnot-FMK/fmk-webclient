@@ -63,7 +63,7 @@ function openMenu(e: MouseEvent) {
     ref="root"
     class="group knot-vt card card-border hover:shadow-md transition-shadow select-none [-webkit-touch-callout:none]"
     :class="[
-      cardColorClass(card.color, 'bg-base-200/40 border-base-content/10'),
+      cardColorClass(card.color, 'bg-base-200/40 border-base-content/40'),
       {
         'cursor-grab': draggable && !selecting,
         'ring-2 ring-primary': selected,
@@ -79,7 +79,7 @@ function openMenu(e: MouseEvent) {
     @click.capture="onClickCapture"
     @contextmenu="openMenu"
   >
-    <!-- (Uncolored cards get a faint tint and border, so they don't blend into the page) -->
+    <!-- (Uncolored cards get a faint tint and a clear border, so they don't blend into the page) -->
     <span
       v-if="selected"
       class="knot-badge badge badge-primary badge-sm absolute -top-2 -left-2 z-1"

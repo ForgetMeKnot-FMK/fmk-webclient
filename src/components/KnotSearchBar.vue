@@ -55,7 +55,7 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
       <input
         ref="input"
         type="search"
-        placeholder="Search, or #tag"
+        placeholder="Search, or #stitch"
         :value="search.text"
         @input="set({ text: ($event.target as HTMLInputElement).value })"
         @keydown.esc.stop="onEscape"
@@ -69,7 +69,7 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
         role="button"
         class="btn btn-ghost btn-square"
         :class="{ 'btn-active': narrowed }"
-        title="Search in a category, a label or the archive"
+        title="Search in a basket, a ribbon or the archive"
       >
         <Icon icon="lucide:list-filter" />
       </div>
@@ -79,22 +79,22 @@ const set = (patch: Partial<KnotSearch>) => (search.value = { ...search.value, .
         <div class="flex flex-col gap-2">
           <select
             class="select select-sm w-full"
-            aria-label="Category"
+            aria-label="Basket"
             :value="search.category ?? ''"
             @change="set({ category: ($event.target as HTMLSelectElement).value || null })"
           >
-            <option value="">Any category</option>
+            <option value="">Any basket</option>
             <option v-for="c in categories" :key="c.id" :value="c.id">
               {{ "  ".repeat(c.depth) + c.name }}
             </option>
           </select>
           <select
             class="select select-sm w-full"
-            aria-label="Label"
+            aria-label="Ribbon"
             :value="search.label ?? ''"
             @change="set({ label: ($event.target as HTMLSelectElement).value || null })"
           >
-            <option value="">Any label</option>
+            <option value="">Any ribbon</option>
             <option v-for="l in labels" :key="l.id" :value="l.id">{{ l.name }}</option>
           </select>
           <select

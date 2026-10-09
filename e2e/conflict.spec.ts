@@ -66,7 +66,7 @@ test.describe("106. another device saved first: the editor asks what to keep", (
     await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
     await edit(page, " mine");
     await expect(banner(page)).toBeVisible();
-    await expect(page.getByText("Not saved")).toBeVisible();
+    await expect(page.getByText("Not saved, tangled with another device")).toBeVisible();
     return device;
   }
 
@@ -142,7 +142,7 @@ test("108. an offline edit overtaken by another device is kept as a copy", async
   api.offline = true;
   await context.setOffline(true);
   await edit(page, " offline");
-  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
 
   api.offline = false;
   await context.setOffline(false); // the outbox sends the edit: refused, kept as a copy

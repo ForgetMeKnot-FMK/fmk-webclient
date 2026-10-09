@@ -81,6 +81,24 @@ export const bubbleMenuOptions = (placement: "top" | "top-start" | "top-end") =>
   },
 });
 
+/**
+ * Where a bubble menu for a selected image or embed goes: the picture's or the video's own box.
+ * Their nodes fill the editor's width, so the menu would sit in the middle of the editor, away
+ * from a narrow image or video.
+ *
+ * Example: a 400 px wide video at the editor's left: its menu sits above it, centered on it.
+ *
+ * @param {Editor} editor The rich editor
+ * @returns {{ getBoundingClientRect: () => DOMRect } | null} The box, or null without one selected
+ */
+export function mediaAnchor(editor: Editor) {
+  const sel = editor.state.selection;
+  if (!(sel instanceof NodeSelection)) return null;
+  const node = editor.view.nodeDOM(sel.from) as HTMLElement | null;
+  const box = node?.querySelector<HTMLElement>("[data-media-box]");
+  return box ? { getBoundingClientRect: () => box.getBoundingClientRect() } : null;
+}
+
 const imageFiles = (files: FileList | null | undefined) =>
   Array.from(files ?? []).filter((f) => f.type.startsWith("image/"));
 
@@ -284,6 +302,7 @@ const KnotImage = Image.extend({
       // The image and its progress circle. This box is what gets resized
       const box = document.createElement("div");
       box.className = "relative max-w-full";
+      box.dataset.mediaBox = ""; // its menu sits above this box (`mediaAnchor`)
       const img = document.createElement("img");
       // Not `prose`'s image (its margins): the node has its own (see resizableView)
       img.className = "not-prose block w-full h-auto rounded-box";
@@ -375,15 +394,24 @@ const KnotImage = Image.extend({
 
 // A YouTube embed is never resized below this (px): the player's controls need the room
 const MIN_EMBED_WIDTH = 200;
+// A YouTube Short: upright (9:16). Without a width, at most 60% of the screen's height tall
+const isShort = (src: string) => /youtube\.com\/shorts\//.test(src);
+const SHORT_WIDTH = "calc(60dvh * 9 / 16)";
 
 /**
  * YouTube embeds, resizable like images (`resizableView`), always 16:9.
  *
  * 1. Without a width, an embed fills the editor's width. `width`, `height` and `start` start
  *    empty, so the Markdown stays `:::youtube {src="..."} :::` until it is resized.
+ *    A YouTube Short (a `/shorts/` link) is upright instead: 9:16, and without a width at most
+ *    60% of the screen's height tall, like images. The shape comes from the link, so the
+ *    Markdown doesn't change.
  * 2. A resized embed keeps its width in the Markdown (`width="480"`); the height follows.
  * 3. The player (the iframe) is made as the extension makes it, and only made again when the
  *    video or its start time changes, not when it is resized.
+ * 4. A cover lies over the player until the embed is selected: the player would catch every
+ *    click, so the embed could never be selected (for its menu, `YoutubeMenu`). The first click
+ *    selects it, then the player takes clicks. No cover while the editor is read-only.
  *
  * Example: `:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" width="480"} :::`.
  */
@@ -402,12 +430,30 @@ const KnotYoutube = Youtube.extend({
     return ({ node: first, getPos, editor }) => {
       const box = document.createElement("div");
       box.className = "relative aspect-video w-full max-w-full overflow-hidden";
+      box.dataset.mediaBox = ""; // its menu sits above this box (`mediaAnchor`)
+      const cover = document.createElement("div");
+      cover.className = [
+        "absolute inset-0 cursor-pointer",
+        "group-[.ProseMirror-selectednode]/media:hidden in-[.ProseMirror[contenteditable=false]]:hidden",
+      ].join(" ");
+      cover.title = "Select the video";
+      cover.dataset.youtubeCover = "";
+      // ProseMirror would put a text cursor next to it: select the embed itself
+      cover.addEventListener("mousedown", (e) => {
+        const pos = getPos();
+        if (pos === undefined || !editor.isEditable) return;
+        e.preventDefault();
+        editor.chain().focus().setNodeSelection(pos).run();
+      });
       let shown = "";
       const show = (node: PmNode) => {
         const width = Number(node.attrs.width) || 0;
-        box.style.width = width ? `${width}px` : "";
-        // Without a width, the box and its wrapper (where the grips are) fill the editor
-        if (box.parentElement) box.parentElement.style.width = width ? "" : "100%";
+        const short = isShort(String(node.attrs.src ?? ""));
+        box.classList.toggle("aspect-video", !short);
+        box.classList.toggle("aspect-[9/16]", short);
+        box.style.width = width ? `${width}px` : short ? SHORT_WIDTH : "";
+        // Without a width, a video's box and its wrapper (where the grips are) fill the editor
+        if (box.parentElement) box.parentElement.style.width = width || short ? "" : "100%";
         const video = `${node.attrs.src} ${node.attrs.start}`;
         if (video === shown) return;
         shown = video;
@@ -416,7 +462,7 @@ const KnotYoutube = Youtube.extend({
         // While resizing, the player must not catch the pointer (the drag would stop over it)
         iframe.className =
           "absolute inset-0 size-full group-data-[resize-state=true]/media:pointer-events-none";
-        box.replaceChildren(iframe);
+        box.replaceChildren(iframe, cover);
       };
       return resizableView({ box, node: first, editor, getPos, min: MIN_EMBED_WIDTH, show });
     };

@@ -11,7 +11,7 @@ import { isLocalId, useOutboxStore } from "@/stores/outbox";
 import { editorExtensions, insertImageFiles, refreshChecklist } from "@/lib/editor";
 import { useSettingsStore } from "@/stores/settings";
 import { useEditor } from "@tiptap/vue-3";
-import { useMediaQuery } from "@vueuse/core";
+import { useMediaQuery, useTimeoutFn } from "@vueuse/core";
 import { Pane, Splitpanes } from "splitpanes";
 import "splitpanes/dist/splitpanes.css";
 import {
@@ -246,7 +246,7 @@ async function deleteKnot() {
   await process();
   const id = doc.value?.id;
   if (id && (await knots.deleteKnots([id]))) {
-    toasts.error("Couldn't delete this knot.");
+    toasts.error("Couldn't delete this knot. It's still tied.");
     return;
   }
   close();
@@ -262,6 +262,23 @@ watch(
   // A new knot's first save, or a knot made offline getting its server id
   (id, prev) =>
     id && !leaving && (prev ? isLocalId(prev) : !props.initial) && emit("created", id),
+);
+
+// A new knot's first save: the status shows one knot being tied, then the status again (see
+// docs/plans/knot-motifs.md). Skipped with reduced motion
+const TYING_MS = 2_600; // the loader ties its knot in about 2.3 s, then holds it tight
+const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+const tying = ref(false);
+const { start: stopTyingSoon } = useTimeoutFn(() => (tying.value = false), TYING_MS, {
+  immediate: false,
+});
+watch(
+  () => doc.value?.id,
+  (id, prev) => {
+    if (!id || prev || props.initial || reducedMotion.value) return;
+    tying.value = true;
+    stopTyingSoon();
+  },
 );
 
 // Same name as the knot's index card, so the card morphs into this editor
@@ -288,6 +305,7 @@ const transitionName = computed(() => (doc.value ? `knot-${doc.value.id}` : unde
         @plain-input="writePlain"
         @flush-plain="flushPlain"
         :status="status"
+        :tying="tying"
         :title="title"
         :read-only="readOnly"
         :style="{ '--knot-vt': transitionName }"

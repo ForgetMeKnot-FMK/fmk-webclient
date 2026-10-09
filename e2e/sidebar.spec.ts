@@ -21,9 +21,9 @@ test("49. sidebar: the category tree, labels, tags and Uncategorized filter the 
   const expectTitles = async (want: string[]) => expect.poll(async () => (await titles(page)).sort()).toEqual(want.sort());
 
   // Collapsed to icons at first; the toggle expands it
-  await expect(nav.getByText("Categories")).toBeHidden();
+  await expect(nav.getByText("Baskets")).toBeHidden();
   await nav.getByTitle("Toggle sidebar").click();
-  await expect(nav.getByText("Categories")).toBeVisible();
+  await expect(nav.getByText("Baskets")).toBeVisible();
 
   // A parent category includes its subcategories
   await nav.getByRole("link", { name: "Life" }).click();
@@ -38,11 +38,11 @@ test("49. sidebar: the category tree, labels, tags and Uncategorized filter the 
   await page.locator("nav[aria-label=Breadcrumbs]").getByRole("link", { name: "Life" }).click();
   await expectTitles(["Lunch", "Dal"]);
   await nav.getByRole("link", { name: "Food" }).click();
-  await nav.getByRole("link", { name: "Uncategorized" }).click();
+  await nav.getByRole("link", { name: "Unsorted" }).click();
   await expectTitles(["Loose"]);
   await nav.getByRole("link", { name: "Work" }).click();
   await expectTitles(["Lunch"]);
-  await expect.poll(() => crumbs(page)).toEqual(["All knots", "Labels", "Work"]);
+  await expect.poll(() => crumbs(page)).toEqual(["All knots", "Ribbons", "Work"]);
   await nav.getByRole("link", { name: "recipe" }).click();
   await expectTitles(["Dal"]);
 
@@ -66,7 +66,7 @@ test("50. trash: deleted knots are listed there and can be restored", async ({ p
   await seed(page, api, KNOTS);
   await longPress(page, page.locator(".card", { hasText: "Dal" }));
   await page.getByTitle("Delete").click();
-  await page.getByRole("button", { name: "Delete" }).last().click();
+  await page.getByRole("button", { name: "Cut loose" }).click();
   await expect(page.locator(".card", { hasText: "Dal" })).toHaveCount(0);
 
   await sidebar(page).getByRole("link", { name: "Trash" }).click();
@@ -77,7 +77,7 @@ test("50. trash: deleted knots are listed there and can be restored", async ({ p
   await page.screenshot({ path: "test-results/sidebar-trash.png" });
   await item.getByRole("button", { name: "Restore" }).click();
   await expect(item).toHaveCount(0);
-  await expect(page.getByText("The trash is empty.")).toBeVisible();
+  await expect(page.getByText("The trash is empty. Every knot holds.")).toBeVisible();
 
   await sidebar(page).getByRole("link", { name: "All knots" }).click();
   await expect(page.locator(".card", { hasText: "Dal" })).toBeVisible();
@@ -158,7 +158,7 @@ test("100. archive: knots leave the index, keep their category, and the search c
 
   // Elsewhere, the search can include archived knots, or show only them
   await sidebar(page).getByRole("link", { name: "All knots" }).click();
-  await page.getByTitle(/Search in a category/).filter({ visible: true }).click();
+  await page.getByTitle(/Search in a basket/).filter({ visible: true }).click();
   const archive = page.getByLabel("Archive", { exact: true }).filter({ visible: true });
   await archive.selectOption("include");
   await expect.poll(async () => (await titles(page)).length).toBe(4);
@@ -169,7 +169,7 @@ test("100. archive: knots leave the index, keep their category, and the search c
   // Unarchive from the selection bar
   await longPress(page, page.locator(".card", { hasText: "Dal" }).first());
   await page.getByTitle("Unarchive").click();
-  await page.getByTitle(/Search in a category/).filter({ visible: true }).click(); // the header is back
+  await page.getByTitle(/Search in a basket/).filter({ visible: true }).click(); // the header is back
   await archive.selectOption("exclude");
   await expect.poll(async () => (await titles(page)).length).toBe(4);
 });

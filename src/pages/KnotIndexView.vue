@@ -4,6 +4,7 @@ import IndexBreadcrumbs from "@/components/IndexBreadcrumbs.vue";
 import KnotInfoDialog from "@/components/KnotInfoDialog.vue";
 import KnotLoader from "@/components/KnotLoader.vue";
 import KnotSearchBar from "@/components/KnotSearchBar.vue";
+import RopeLine from "@/components/RopeLine.vue";
 import KnotSidebar from "@/components/KnotSidebar.vue";
 import NewKnotFab from "@/components/NewKnotFab.vue";
 import NewKnotMenu from "@/components/NewKnotMenu.vue";
@@ -48,7 +49,7 @@ onMounted(async () => {
   try {
     await sync.pull();
   } catch {
-    if (!knots.loaded) error.value = "Couldn't load your knots.";
+    if (!knots.loaded) error.value = "Couldn't load your knots. The thread to the server came undone.";
   } finally {
     loading.value = false;
   }
@@ -71,7 +72,7 @@ async function updateMeta(card: KnotCardData, meta: KnotMeta) {
   try {
     await knots.saveMeta(card, meta);
   } catch {
-    toasts.error("Couldn't save that change.");
+    toasts.error("Couldn't save that change. It slipped loose.");
   }
 }
 
@@ -175,7 +176,7 @@ function organizeSelected() {
 async function deleteSelected() {
   const failed = await knots.deleteKnots([...selected]);
   clearSelection();
-  if (failed) toasts.error(`Couldn't delete ${failed} knot(s).`);
+  if (failed) toasts.error(`Couldn't delete ${failed} knot(s). They're still tied.`);
 }
 
 // Each section is its own list: cards reorder within it, never across (pinning is a button).
@@ -263,7 +264,7 @@ async function onReorder(list: KnotCardData[], i: number) {
       </div>
 
       <div v-if="loading" class="flex justify-center">
-        <span class="loading loading-spinner"></span>
+        <KnotLoader class="text-base-content" />
       </div>
       <div v-else-if="error" role="alert" class="alert mb-4">{{ error }}</div>
       <!-- Phones have no header (except while selecting): the breadcrumbs go here -->
@@ -292,7 +293,7 @@ async function onReorder(list: KnotCardData[], i: number) {
         </div>
       </div>
       <p v-else-if="!loading && !pinned.length && !others.length" class="text-soft">
-        {{ archiveView ? "No archived knots." : "No knots here." }}
+        {{ archiveView ? "Nothing put away yet." : "No knots tied here yet." }}
       </p>
 
       <!-- Measured even in the trash: the header above lines up with it. The top padding keeps
@@ -303,7 +304,10 @@ async function onReorder(list: KnotCardData[], i: number) {
           <SearchSkeleton :grid-style="layout.gridStyle" />
           <div>
             <section v-if="pinned.length" class="mb-6">
-              <h2 class="text-sm font-semibold text-soft mb-2">Pinned</h2>
+              <!-- A rope runs from the heading to the right edge (docs/plans/knot-motifs.md) -->
+              <h2 class="flex items-center gap-3 text-sm font-semibold text-soft mb-2">
+                Pinned <RopeLine class="min-w-0 flex-1 text-base-content/30" />
+              </h2>
               <div @click.capture="blockClickAfterDrag">
                 <VirtualMasonry
                   :items="pinned"
@@ -333,8 +337,11 @@ async function onReorder(list: KnotCardData[], i: number) {
             </section>
 
             <section v-if="others.length" class="mb-6">
-              <h2 v-if="pinned.length" class="text-sm font-semibold text-soft mb-2">
-                Others
+              <h2
+                v-if="pinned.length"
+                class="flex items-center gap-3 text-sm font-semibold text-soft mb-2"
+              >
+                Others <RopeLine class="min-w-0 flex-1 text-base-content/30" />
               </h2>
               <div @click.capture="blockClickAfterDrag">
                 <VirtualMasonry

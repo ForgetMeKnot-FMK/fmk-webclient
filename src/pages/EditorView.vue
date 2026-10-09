@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KnotLoader from "@/components/KnotLoader.vue";
 import KnotEditor from "@/components/KnotEditor.vue";
 import { useKnotsStore, type OpenedKnot } from "@/stores/knots";
 import { useNewKnotStore } from "@/stores/newKnot";
@@ -106,7 +107,7 @@ function onCreated(id: string) {
     <div role="alert" class="alert">{{ error }}</div>
   </div>
   <div v-else-if="!state" class="hero h-full">
-    <span class="loading loading-spinner"></span>
+    <KnotLoader class="text-base-content" />
   </div>
   <!-- key: a different knot gets a fresh editor and autosave state -->
   <KnotEditor

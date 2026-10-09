@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KnotLoader from "@/components/KnotLoader.vue";
 import AuthProgress from "@/components/AuthProgress.vue";
 import { api, changePassword, type AuthStep, type PasswordChangeError } from "@/lib/FMK/api";
 import { useSessionStore } from "@/stores/session";
@@ -20,9 +21,9 @@ const joined = computed(() =>
 );
 // Counts from the synced index (the knots and the user attributes)
 const counts = computed(() => [
-  { label: "Knots", value: knots.cards.length },
-  { label: "Labels", value: Object.keys(userAttributes.data.knots.labels).length },
-  { label: "Categories", value: Object.keys(userAttributes.data.knots.categories).length },
+  { label: "Knots tied", value: knots.cards.length },
+  { label: "Ribbons", value: Object.keys(userAttributes.data.knots.labels).length },
+  { label: "Baskets", value: Object.keys(userAttributes.data.knots.categories).length },
 ]);
 
 // --- Sessions (GET /sessions): where the account is logged in ---
@@ -177,7 +178,7 @@ async function submitPassword() {
               <p class="truncate text-soft">@{{ profile.profile.username }}</p>
               <p class="text-sm text-soft">Joined {{ joined }}</p>
             </div>
-            <span v-else class="loading loading-spinner"></span>
+            <KnotLoader v-else class="text-base-content" />
           </div>
           <div class="stats stats-vertical sm:stats-horizontal mt-2 border border-base-300">
             <div v-for="c in counts" :key="c.label" class="stat">
@@ -201,7 +202,7 @@ async function submitPassword() {
             </button>
           </div>
           <div v-if="error" role="alert" class="alert alert-error text-sm">{{ error }}</div>
-          <span v-else-if="!sessions" class="loading loading-spinner"></span>
+          <KnotLoader v-else-if="!sessions" class="text-base-content" />
           <!-- One line under each name; the details are in the tooltip -->
           <ul v-else class="list">
             <li

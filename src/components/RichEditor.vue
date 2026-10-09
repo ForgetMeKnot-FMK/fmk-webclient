@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KnotLoader from "./KnotLoader.vue";
 import { swatchOf, useTaxonomy } from "@/composables/useTaxonomy";
 import { useTypewriter } from "@/composables/useTypewriter";
 import { useSettingsStore } from "@/stores/settings";
@@ -12,7 +13,9 @@ import KnotActions from "./KnotActions.vue";
 import KnotMenu from "./KnotMenu.vue";
 import type PlainEditorType from "./PlainEditor.vue";
 import RichEditorToolbar from "./RichEditorToolbar.vue";
+import RopeLine from "./RopeLine.vue";
 import ImageMenu from "./ImageMenu.vue";
+import YoutubeMenu from "./YoutubeMenu.vue";
 import TableMenu from "./TableMenu.vue";
 import TaskListMenu from "./TaskListMenu.vue";
 
@@ -34,6 +37,7 @@ const PlainEditor = defineAsyncComponent(() => import("./PlainEditor.vue"));
 
 // title: the knot's title (its first line), empty until there is one
 // markdown: the knot's Markdown as written (see useKnotMarkdown), shown in Plain mode
+// tying: a new knot was just saved for the first time: the status shows a knot being tied
 // readOnly: the knot can't be edited here now (another tab edits it, or a conflict waits for a
 // choice): the text, the toolbar and the actions are locked. The default slot shows a banner
 // under the header (why, and what can be done)
@@ -41,6 +45,7 @@ const props = defineProps<{
   editor: Editor | null | undefined;
   markdown: string | null;
   status?: string;
+  tying?: boolean;
   title?: string;
   readOnly?: boolean;
 }>();
@@ -176,7 +181,10 @@ watchEffect(() => {
           ></span
           >{{ title.after }}
         </h2>
-        <span class="ml-auto shrink-0 text-sm text-soft">{{ status }}</span>
+        <span class="ml-auto shrink-0 text-sm text-soft">
+          <KnotLoader v-if="tying" mode="once" :height="16" class="text-base-content" data-tying />
+          <template v-else>{{ status }}</template>
+        </span>
         <div
           class="order-last basis-full flex items-center justify-between gap-1 sm:order-none sm:basis-auto sm:gap-2"
         >
@@ -244,7 +252,7 @@ watchEffect(() => {
           <Icon icon="lucide:archive" /> Archived
         </span>
         <span v-if="category" class="inline-flex items-center gap-1" data-category>
-          <Icon icon="lucide:folder" /> {{ category }}
+          <Icon icon="lucide:shopping-basket" /> {{ category }}
         </span>
         <span v-for="l in labels" :key="l.id" class="knot-chip">
           <span v-if="swatchOf(l.color)" class="size-2 rounded-full" :class="swatchOf(l.color)!"></span>
@@ -264,7 +272,7 @@ watchEffect(() => {
             <!-- Clipped only while closed (for the collapse), so the table menu can open over the text -->
             <div class="min-h-0" :class="{ 'overflow-hidden': !toolbarOpen }">
               <RichEditorToolbar :editor="editor" />
-              <div class="divider my-4"></div>
+              <RopeLine class="my-4 text-base-content/30" />
             </div>
           </div>
           <!-- The scroll area reaches the card's edges (scrollbar at the edge), with the card's
@@ -279,6 +287,7 @@ watchEffect(() => {
               <div><TableMenu :editor="editor" /></div>
               <div v-if="meta"><TaskListMenu v-model:meta="meta" :editor="editor" /></div>
               <div><ImageMenu :editor="editor" /></div>
+              <div><YoutubeMenu :editor="editor" /></div>
             </template>
           </div>
         </div>
@@ -292,17 +301,17 @@ watchEffect(() => {
           @update:model-value="onPlainInput"
         />
       </template>
-      <span v-else class="loading loading-spinner"></span>
+      <KnotLoader v-else class="text-base-content" />
     </div>
 
     <dialog ref="confirmDelete" class="modal">
       <div class="modal-box">
-        <h3 class="text-lg font-bold">Delete this knot?</h3>
-        <p class="py-4">It goes to the Trash, where you can restore it.</p>
+        <h3 class="text-lg font-bold">Cut this knot loose?</h3>
+        <p class="py-4">It goes to the Trash. You can tie it back from there.</p>
         <div class="modal-action">
           <form method="dialog" class="flex gap-2">
             <button class="btn">Cancel</button>
-            <button class="btn btn-error" @click="emit('delete')">Delete</button>
+            <button class="btn btn-error" @click="emit('delete')">Cut loose</button>
           </form>
         </div>
       </div>

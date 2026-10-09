@@ -25,6 +25,8 @@ function appUrl(port: number) {
 }
 const baseURL = appUrl(DEV_PORT);
 const previewURL = appUrl(PREVIEW_PORT);
+// On another host name than localhost (DEV_HTTPS_URL), the servers must listen beyond localhost
+const host = new URL(baseURL).hostname === "localhost" ? "" : " --host";
 
 export default defineConfig({
   testDir: "e2e",
@@ -44,12 +46,9 @@ export default defineConfig({
   // Starts the Vite dev server, and builds and serves the production build for the PWA tests
   // (each is reused when it's already running)
   webServer: [
-    { command: "bun run dev", url: baseURL, reuseExistingServer: true },
+    { command: `bun run dev${host}`, url: baseURL, reuseExistingServer: true },
     {
-      // On another host name than localhost (DEV_HTTPS_URL), it must listen beyond localhost
-      command: `bun run build-only && bunx vite preview --port ${PREVIEW_PORT} --strictPort${
-        new URL(previewURL).hostname === "localhost" ? "" : " --host"
-      }`,
+      command: `bun run build-only && bunx vite preview --port ${PREVIEW_PORT} --strictPort${host}`,
       url: previewURL,
       reuseExistingServer: true,
       timeout: 180_000,

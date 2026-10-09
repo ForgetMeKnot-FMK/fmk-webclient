@@ -17,22 +17,22 @@ const crumbs = computed((): Crumb[] => {
   const { category, label, tag, trash, archive } = route.query;
   if (trash === "1") return [all, { label: "Trash", icon: "lucide:trash-2" }];
   if (archive === "1") return [all, { label: "Archive", icon: "lucide:archive" }];
-  if (category === "none") return [all, { label: "Uncategorized", icon: "lucide:folder-x" }];
+  if (category === "none") return [all, { label: "Unsorted", icon: "lucide:line-squiggle" }];
   if (typeof category === "string") {
     // From the top category down to this one, each a link
     const path: Crumb[] = [];
     for (let c = categories.value.find((e) => e.id === category); c; ) {
-      path.unshift({ label: c.name, icon: "lucide:folder", query: { category: c.id } });
+      path.unshift({ label: c.name, icon: "lucide:shopping-basket", query: { category: c.id } });
       const parentId = c.parentId;
       c = parentId ? categories.value.find((e) => e.id === parentId) : undefined;
     }
-    return [all, ...(path.length ? path : [{ label: "Unknown category", icon: "lucide:folder" }])];
+    return [all, ...(path.length ? path : [{ label: "Unknown basket", icon: "lucide:shopping-basket" }])];
   }
   if (typeof label === "string") {
-    const name = labels.value.find((l) => l.id === label)?.name ?? "Unknown label";
-    return [all, { label: "Labels" }, { label: name, icon: "lucide:tag" }];
+    const name = labels.value.find((l) => l.id === label)?.name ?? "Unknown ribbon";
+    return [all, { label: "Ribbons" }, { label: name, icon: "lucide:ribbon" }];
   }
-  if (typeof tag === "string") return [all, { label: "Tags" }, { label: tag, icon: "lucide:hash" }];
+  if (typeof tag === "string") return [all, { label: "Stitches" }, { label: tag, icon: "lucide:hash" }];
   return [{ label: "All knots", icon: "lucide:layout-grid" }];
 });
 </script>

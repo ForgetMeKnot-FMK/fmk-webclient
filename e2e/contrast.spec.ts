@@ -63,10 +63,14 @@ test("130. text is readable (4.5:1) in the default theme and others with faint c
   await expect(page.locator("[data-session]").first()).toBeVisible();
   failures.push(...(await lowContrast(page, "settings")));
 
+  await page.goto("/no/such/page");
+  await expect(page.locator("[data-not-found]")).toBeVisible();
+  failures.push(...(await lowContrast(page, "lost address")));
+
   expect(failures).toEqual([]);
 });
 
-test("130. logged out: the login form and its error are readable too", async ({ browser }) => {
+test("149. logged out: the login form and its error are readable too", async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ storageState: undefined });
   await new MockApi().install(context);

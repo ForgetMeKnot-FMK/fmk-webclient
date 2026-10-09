@@ -49,7 +49,7 @@ function onKeydown(e: KeyboardEvent) {
       <input
         v-model="draft"
         type="text"
-        placeholder="Add a tag"
+        placeholder="Add a stitch"
         :list="listId"
         enterkeyhint="done"
         @keydown="onKeydown"

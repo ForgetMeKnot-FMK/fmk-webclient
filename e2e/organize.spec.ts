@@ -30,25 +30,25 @@ test("47. the card menu changes labels, category and tags; pinning keeps them", 
 
   // Labels: tick one, create one
   await m.open();
-  await m.content.getByRole("button", { name: "Change labels" }).click();
+  await m.content.getByRole("button", { name: "Change ribbons" }).click();
   await m.content.getByRole("checkbox").nth(3).check(); // Work (sorted: Home, Ideas, Urgent, Work)
-  await m.content.getByPlaceholder("Enter label name").fill("Errands");
-  await m.content.getByPlaceholder("Enter label name").press("Enter");
+  await m.content.getByPlaceholder("Enter ribbon name").fill("Errands");
+  await m.content.getByPlaceholder("Enter ribbon name").press("Enter");
   await expect(card(page, "Dal").locator("[data-labels] .knot-chip")).toHaveText(["Errands", "Work"]);
   await page.screenshot({ path: "test-results/organize-menu.png" });
 
   // Category: a new nested one
   await m.content.getByTitle("Back").click();
-  await m.content.getByRole("button", { name: "Change category" }).click();
+  await m.content.getByRole("button", { name: "Change basket" }).click();
   await m.content.getByPlaceholder(/Find or create/).fill("life / dinner");
   await m.content.getByRole("button", { name: /Create/ }).click();
   await expect(card(page, "Dal").locator("[data-category]")).toHaveText("Life / dinner");
 
   // Tags
   await m.content.getByTitle("Back").click();
-  await m.content.getByRole("button", { name: "Edit tags" }).click();
-  await m.content.getByPlaceholder("Add a tag").fill("#recipe");
-  await m.content.getByPlaceholder("Add a tag").press("Enter");
+  await m.content.getByRole("button", { name: "Edit stitches" }).click();
+  await m.content.getByPlaceholder("Add a stitch").fill("#recipe");
+  await m.content.getByPlaceholder("Add a stitch").press("Enter");
   await expect(card(page, "Dal").locator("[data-tags]")).toHaveText("#recipe");
 
   const registry = userAttrs(api);
@@ -81,8 +81,8 @@ test("48. Info shows the details and edits; on phones, the selection bar opens i
   await info.getByTitle("Remove Home").click();
   await info.getByTitle("Remove #food").click();
   await info.locator("[data-section=tags]").getByRole("button", { name: "Edit" }).click();
-  await info.getByPlaceholder("Add a tag").fill("dinner");
-  await info.getByPlaceholder("Add a tag").press("Enter");
+  await info.getByPlaceholder("Add a stitch").fill("dinner");
+  await info.getByPlaceholder("Add a stitch").press("Enter");
   await expect.poll(() => savedAttrs(api, "k1").tags).toEqual(["dinner"]);
   expect(savedAttrs(api, "k1").labels).toEqual([]);
   await info.getByTitle("Close").click();
@@ -92,7 +92,7 @@ test("48. Info shows the details and edits; on phones, the selection bar opens i
   // Phone: hold to select one knot, then the tags button
   await page.setViewportSize({ width: 390, height: 760 });
   await card(page, "Dal").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
-  await page.getByTitle("Labels & details").click();
+  await page.getByTitle("Ribbons & details").click();
   await expect(info).toBeVisible();
   await expect(info.locator("[data-section=category]")).toContainText("Life / Food");
   await page.screenshot({ path: "test-results/organize-info-phone.png" });
@@ -103,7 +103,7 @@ test("54. right-clicking a card opens its menu", async ({ page, api }) => {
   await seed(page, api, [{ title: "Dal" }]);
   await card(page, "Dal").locator(".card-title").click({ button: "right" });
   const content = card(page, "Dal").locator("[data-knot-menu]");
-  await expect(content.getByRole("button", { name: "Change labels" })).toBeVisible();
+  await expect(content.getByRole("button", { name: "Change ribbons" })).toBeVisible();
   await content.getByRole("button", { name: "Info" }).click();
   await expect(page.locator("dialog[data-knot-info]")).toBeVisible();
 });
@@ -119,7 +119,7 @@ test("99. the editor shows the knot's category, labels and tags, and its ⋮ men
   await page.getByTitle("More").click();
   const content = page.locator("[data-knot-menu]");
   await expect(content.getByRole("button", { name: "Info" })).toHaveCount(0); // not in the editor
-  await content.getByRole("button", { name: "Change labels" }).click();
+  await content.getByRole("button", { name: "Change ribbons" }).click();
   await content.getByRole("checkbox").nth(3).check(); // Work
   await expect(line.locator(".knot-chip")).toHaveText(["Home", "Work"]);
 
@@ -135,7 +135,7 @@ test("101. labels and categories can be renamed, recolored, moved and deleted", 
   await nav.getByTitle("Toggle sidebar").click();
 
   // Labels: rename, a name in use is refused, recolor, delete (asks on the same button)
-  await nav.getByTitle("Edit labels").click();
+  await nav.getByTitle("Edit ribbons").click();
   const dialog = page.locator("[data-taxonomy-dialog]");
   const row = (name: string) => dialog.locator("[data-row]", { has: page.locator(`input[value="${name}"]`) });
   await row("Home").getByLabel("Name").fill("House");
@@ -143,7 +143,7 @@ test("101. labels and categories can be renamed, recolored, moved and deleted", 
   await expect(card(page, "Dal").locator(".knot-chip")).toHaveText(["House"]);
   await row("Work").getByLabel("Name").fill("house");
   await row("Work").getByLabel("Name").press("Enter");
-  await expect(page.locator("[data-toast]")).toContainText('already a label "house"');
+  await expect(page.locator("[data-toast]")).toContainText('already a ribbon "house"');
   await expect(row("Work").getByLabel("Name")).toHaveValue("Work");
   await row("House").getByTitle("Color").click();
   await row("House").getByTitle("success").click();
@@ -154,7 +154,7 @@ test("101. labels and categories can be renamed, recolored, moved and deleted", 
   await dialog.getByTitle("Close").click();
 
   // Categories: move Food to the top, rename it, delete Life
-  await nav.getByTitle("Edit categories").click();
+  await nav.getByTitle("Edit baskets").click();
   await row("Food").getByLabel("Inside").selectOption({ label: "Top level" });
   await expect(card(page, "Dal").locator("[data-category]")).toHaveText("Food");
   await row("Food").getByLabel("Name").fill("Meals");

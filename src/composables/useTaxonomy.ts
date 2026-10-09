@@ -192,9 +192,9 @@ export function useTaxonomy() {
    */
   async function renameLabel(id: string, name: string) {
     name = name.trim();
-    if (!name) throw new TaxonomyError("A label needs a name.");
+    if (!name) throw new TaxonomyError("A ribbon needs a name.");
     if (labels.value.some((l) => l.id !== id && same(l.name, name)))
-      throw new TaxonomyError(`There is already a label "${name}".`);
+      throw new TaxonomyError(`There is already a ribbon "${name}".`);
     await userAttributes.update((d) => {
       if (d.knots.labels[id]) d.knots.labels[id].name = name;
     });
@@ -229,8 +229,8 @@ export function useTaxonomy() {
   async function renameCategory(id: string, name: string) {
     name = name.trim();
     const parentId = categories.value.find((c) => c.id === id)?.parentId ?? null;
-    if (!name) throw new TaxonomyError("A category needs a name.");
-    if (name.includes("/")) throw new TaxonomyError("A category's name can't have a /.");
+    if (!name) throw new TaxonomyError("A basket needs a name.");
+    if (name.includes("/")) throw new TaxonomyError("A basket's name can't have a /.");
     if (nameTaken(id, parentId, name)) throw new TaxonomyError(`There is already a "${name}" there.`);
     await userAttributes.update((d) => {
       if (d.knots.categories[id]) d.knots.categories[id].name = name;
@@ -254,7 +254,7 @@ export function useTaxonomy() {
     const c = categories.value.find((e) => e.id === id);
     if (!c || c.parentId === parentId) return;
     if (parentId && withSubcategories(id).includes(parentId))
-      throw new TaxonomyError("A category can't go under itself.");
+      throw new TaxonomyError("A basket can't go inside itself.");
     if (nameTaken(id, parentId, c.name)) throw new TaxonomyError(`There is already a "${c.name}" there.`);
     await userAttributes.update((d) => {
       const all = d.knots.categories;

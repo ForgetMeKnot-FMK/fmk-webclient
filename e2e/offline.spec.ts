@@ -27,7 +27,7 @@ test("61. offline, pin and delete wait on the device and are sent when back onli
   await card(page, "Alpha").locator("[title=Pin]").click();
   await longPress(page, card(page, "Beta"));
   await page.getByTitle("Delete").click();
-  await page.getByRole("button", { name: "Delete" }).last().click();
+  await page.getByRole("button", { name: "Cut loose" }).click();
   // Shown at once, no error
   await expect(page.getByText("Pinned")).toBeVisible();
   await expect(page.locator(".card", { hasText: "Beta" })).toHaveCount(0);
@@ -48,12 +48,12 @@ test("62. a knot made offline gets its server id when back online", async ({ pag
   await editor(page).click();
   await page.keyboard.type("Made offline\nbody");
   await page.keyboard.press("ControlOrMeta+s");
-  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
   await expect(page).toHaveURL(/\/editor\/local-/);
 
   await goOnline(context, api);
   await expect(page).toHaveURL(/\/editor\/k1$/);
-  await expect(page.getByText("Saved on this device")).toBeHidden();
+  await expect(page.getByText("Tied on this device, will sync")).toBeHidden();
   expect(api.find("POST", "/knot")).toHaveLength(1);
   expect((await savedAttrs(page, api, "k1")).title).toBe("Made offline");
 

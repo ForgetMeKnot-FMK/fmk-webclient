@@ -15,7 +15,7 @@ test("52. search: Ctrl+K, #tags, plain words (also tags), category and label", a
   await page.setViewportSize({ width: 1280, height: 800 });
   await seed(page, api, KNOTS);
   const bar = page.locator("[data-knot-search]:visible");
-  const input = bar.getByPlaceholder("Search, or #tag");
+  const input = bar.getByPlaceholder("Search, or #stitch");
 
   await page.keyboard.press("ControlOrMeta+k");
   await expect(input).toBeFocused();
@@ -36,10 +36,10 @@ test("52. search: Ctrl+K, #tags, plain words (also tags), category and label", a
   await expectTitles(page, ["Lunch", "Dal", "Piranesi", "Loose"]);
 
   // Narrow to a category (with its subcategories), then a label
-  await bar.getByTitle(/Search in a category/).click();
-  await bar.getByLabel("Category").selectOption({ label: "Life" });
+  await bar.getByTitle(/Search in a basket/).click();
+  await bar.getByLabel("Basket").selectOption({ label: "Life" });
   await expectTitles(page, ["Lunch", "Dal"]);
-  await bar.getByLabel("Label").selectOption({ label: "Work" });
+  await bar.getByLabel("Ribbon").selectOption({ label: "Work" });
   await expectTitles(page, ["Lunch"]);
   await bar.getByRole("button", { name: "Clear search" }).click();
   await expectTitles(page, ["Lunch", "Dal", "Piranesi", "Loose"]);
@@ -48,7 +48,7 @@ test("52. search: Ctrl+K, #tags, plain words (also tags), category and label", a
 test("53. phones: the search bar sits above the cards", async ({ page, api }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   await seed(page, api, KNOTS);
-  await page.locator("[data-knot-search]:visible").getByPlaceholder("Search, or #tag").fill("pira");
+  await page.locator("[data-knot-search]:visible").getByPlaceholder("Search, or #stitch").fill("pira");
   await expectTitles(page, ["Piranesi"]);
   await page.screenshot({ path: "test-results/search-phone.png", clip: { x: 0, y: 0, width: 390, height: 360 } });
 });

@@ -25,7 +25,7 @@ const hasChildren = (id: string) => categories.value.some((c) => c.parentId === 
           :aria-current="route.query.category === c.id ? 'page' : false"
           class="flex items-center gap-2 min-w-0"
         >
-          <Icon icon="lucide:folder" class="shrink-0" />
+          <Icon icon="lucide:shopping-basket" class="shrink-0" />
           <span class="truncate">{{ c.name }}</span>
         </RouterLink>
       </summary>
@@ -38,7 +38,7 @@ const hasChildren = (id: string) => categories.value.some((c) => c.parentId === 
       :to="{ query: { category: c.id } }"
       :aria-current="route.query.category === c.id ? 'page' : false"
     >
-      <Icon icon="lucide:folder" class="shrink-0" />
+      <Icon icon="lucide:shopping-basket" class="shrink-0" />
       <span class="truncate">{{ c.name }}</span>
     </RouterLink>
   </li>

@@ -58,9 +58,9 @@ function toggleArchive() {
 }
 
 const titles: Record<Exclude<Panel, "menu">, string> = {
-  labels: "Label note",
-  category: "Category",
-  tags: "Tags",
+  labels: "Ribbons",
+  category: "Basket",
+  tags: "Stitches",
 };
 </script>
 
@@ -77,13 +77,13 @@ const titles: Record<Exclude<Panel, "menu">, string> = {
     >
       <ul v-if="panel === 'menu'" class="menu menu-sm w-full p-0">
         <li>
-          <button @click="show('labels')"><Icon icon="lucide:tag" /> Change labels</button>
+          <button @click="show('labels')"><Icon icon="lucide:ribbon" /> Change ribbons</button>
         </li>
         <li>
-          <button @click="show('category')"><Icon icon="lucide:folder" /> Change category</button>
+          <button @click="show('category')"><Icon icon="lucide:shopping-basket" /> Change basket</button>
         </li>
         <li>
-          <button @click="show('tags')"><Icon icon="lucide:hash" /> Edit tags</button>
+          <button @click="show('tags')"><Icon icon="lucide:hash" /> Edit stitches</button>
         </li>
         <li>
           <button @click="toggleArchive">

@@ -20,9 +20,4 @@ export default defineConfigWithVueTs(
   vueTsConfigs.recommended,
 
   ...pluginOxlint.buildFromOxlintConfigFile(".oxlintrc.json"),
-  {
-    rules: {
-      "vue/no-deprecated-slot-attribute": ["error", { ignoreParents: ["/^m3e-/"] }],
-    },
-  },
 );

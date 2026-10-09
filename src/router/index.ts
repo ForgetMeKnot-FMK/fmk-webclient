@@ -44,6 +44,12 @@ const router = createRouter({
       component: () => import("@/pages/EditorView.vue"),
       meta: { requiresAuth: true },
     },
+    // Any other address
+    {
+      path: "/:path(.*)*",
+      name: "not-found",
+      component: () => import("@/pages/NotFoundView.vue"),
+    },
   ],
 });
 

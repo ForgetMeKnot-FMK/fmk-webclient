@@ -102,7 +102,7 @@ test("113. an image added offline shows at once, and uploads before the knot whe
   await expect(shown(page)).toHaveAttribute("src", /^blob:/);
   expect(await naturalWidth(page)).toBe(640); // small enough: kept at its size
   await page.keyboard.press("ControlOrMeta+s");
-  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
 
   api.offline = false;
   await context.setOffline(false);
@@ -331,4 +331,109 @@ test("132. YouTube embeds resize like images: full width until resized, then the
   await page.goto("/editor/k1");
   await page.getByRole("tab", { name: /^Rich/ }).click();
   expect(Math.abs((await frame.boundingBox())!.width - small.width)).toBeLessThan(2);
+});
+
+test("147. a YouTube embed's link can be changed from its menu, which sits just above the video", async ({ page, api }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.keyboard.type("Film\n");
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  // Narrower than the editor: the menu must follow the video, not the editor's middle
+  await page.keyboard.insertText('\n:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" width="400"} :::\n');
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  const embed = editor(page).locator("[data-node=youtube]");
+  const menu = page.locator("[data-youtube-menu]");
+  const edit = menu.getByTitle("Edit link");
+  const link = menu.getByLabel("YouTube link");
+  const change = menu.getByTitle("Change the video");
+
+  // The first click selects the embed (not the player): a small Edit link button shows
+  await expect(menu).toHaveCount(0);
+  await embed.locator("[data-youtube-cover]").click();
+  await expect(edit).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(embed.locator("[data-youtube-cover]")).toBeHidden(); // the player takes clicks now
+
+  // Clicking a line of text right after: the menu goes, and doesn't come back on that line
+  await editor(page).getByText("Film").click();
+  await expect(menu).toBeHidden();
+  await page.waitForTimeout(300);
+  await expect(menu).toBeHidden();
+  await embed.locator("[data-youtube-cover]").click();
+  await expect(edit).toBeVisible();
+
+  // Just above the video, centered on it
+  await expect(async () => {
+    const [m, v] = await Promise.all([menu.boundingBox(), embed.locator("[data-media-box]").boundingBox()]);
+    expect(Math.abs(m!.x + m!.width / 2 - (v!.x + v!.width / 2))).toBeLessThan(2);
+    expect(m!.y + m!.height).toBeLessThanOrEqual(v!.y);
+    expect(v!.y - (m!.y + m!.height)).toBeLessThan(12);
+  }).toPass({ timeout: 5_000 });
+
+  // The field opens with the link; not a YouTube link can't be applied; Escape closes it
+  await edit.click();
+  await expect(link).toBeFocused();
+  await expect(link).toHaveValue("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
+  await expect(change).toBeDisabled(); // nothing changed yet
+  await link.fill("https://example.com/video");
+  await expect(change).toBeDisabled();
+  await link.press("Escape");
+  await expect(link).toHaveCount(0);
+  await expect(edit).toBeVisible();
+
+  // Another video: the player shows it, and the knot saves the new link
+  await edit.click();
+  await expect(link).toHaveValue("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
+  await link.fill("https://www.youtube.com/watch?v=eRsGyueVLvQ");
+  await link.press("Enter");
+  await expect(embed.locator("iframe")).toHaveAttribute("src", /eRsGyueVLvQ/);
+  await expect(link).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+s");
+  api.masterKey = await clientMasterKey(page);
+  await expect.poll(() => api.find("POST", "/knot").length).toBe(1);
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await expect(cm(page)).toContainText('src="https://www.youtube.com/watch?v=eRsGyueVLvQ"');
+});
+
+test("150. a YouTube Short shows upright (9:16), at most 60% of the screen's height tall", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.keyboard.type("Shorts\n");
+  await page.getByRole("tab", { name: /^Plain/ }).click();
+  await cm(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText(
+    '\n:::youtube {src="https://www.youtube.com/shorts/aqz-KE-bpKQ"} :::\n\n:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ"} :::\n',
+  );
+  await page.getByRole("tab", { name: /^Rich/ }).click();
+  const [short, video] = [0, 1].map((i) => editor(page).locator("[data-node=youtube] [data-media-box]").nth(i));
+  await expect(short!.locator("iframe")).toHaveAttribute("src", /embed\/aqz-KE-bpKQ/);
+  const s = (await short!.boundingBox())!;
+  expect(s.height / s.width).toBeCloseTo(16 / 9, 1);
+  expect(s.height).toBeLessThanOrEqual(900 * 0.6 + 1);
+  // An ordinary video stays 16:9, across the editor
+  const v = (await video!.boundingBox())!;
+  expect(v.width / v.height).toBeCloseTo(16 / 9, 1);
+  expect(v.width).toBeGreaterThan(s.width * 2);
+});
+
+test("151. the image menu sits just above the image, centered on it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/editor");
+  await editor(page).click();
+  await page.locator("[data-image-picker]").setInputFiles(testImage("small.png")); // narrower than the editor
+  const img = editor(page).locator("img[data-blob]");
+  await expect(img).toHaveAttribute("src", /^blob:/);
+  await img.click();
+  const menu = page.locator("[data-image-menu]");
+  await expect(menu).toBeVisible();
+  await expect(async () => {
+    const [m, b] = await Promise.all([menu.boundingBox(), editor(page).locator("[data-media-box]").boundingBox()]);
+    expect(Math.abs(m!.x + m!.width / 2 - (b!.x + b!.width / 2))).toBeLessThan(2);
+    expect(m!.y + m!.height).toBeLessThanOrEqual(b!.y);
+  }).toPass({ timeout: 5_000 });
 });

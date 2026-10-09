@@ -106,7 +106,7 @@ const size = computed(() => {
 
       <section class="flex flex-col gap-2" data-section="labels">
         <div class="flex items-center justify-between">
-          <h4 class="text-sm font-semibold">Labels</h4>
+          <h4 class="text-sm font-semibold">Ribbons</h4>
           <button class="btn btn-ghost btn-sm" @click="toggleEditing('labels')">
             {{ editing === "labels" ? "Done" : "Edit" }}
           </button>
@@ -124,33 +124,33 @@ const size = computed(() => {
             </button>
           </span>
         </div>
-        <p v-else-if="editing !== 'labels'" class="text-sm text-soft">No labels</p>
+        <p v-else-if="editing !== 'labels'" class="text-sm text-soft">No ribbons</p>
         <LabelPicker v-if="editing === 'labels'" v-model="labels" />
       </section>
 
       <section class="flex flex-col gap-2" data-section="category">
         <div class="flex items-center justify-between">
-          <h4 class="text-sm font-semibold">Category</h4>
+          <h4 class="text-sm font-semibold">Basket</h4>
           <button class="btn btn-ghost btn-sm" @click="toggleEditing('category')">
             {{ editing === "category" ? "Done" : "Change" }}
           </button>
         </div>
         <p v-if="categoryPath(card.category).length" class="flex items-center gap-1 text-sm">
-          <Icon icon="lucide:folder" class="opacity-50" />
+          <Icon icon="lucide:shopping-basket" class="opacity-50" />
           {{ categoryPath(card.category).join(" / ") }}
         </p>
-        <p v-else-if="editing !== 'category'" class="text-sm text-soft">No category</p>
+        <p v-else-if="editing !== 'category'" class="text-sm text-soft">No basket</p>
         <CategoryPicker v-if="editing === 'category'" v-model="category" />
       </section>
 
       <section class="flex flex-col gap-2" data-section="tags">
         <div class="flex items-center justify-between">
-          <h4 class="text-sm font-semibold">Tags</h4>
+          <h4 class="text-sm font-semibold">Stitches</h4>
           <button class="btn btn-ghost btn-sm" @click="toggleEditing('tags')">
             {{ editing === "tags" ? "Done" : "Edit" }}
           </button>
         </div>
-        <p v-if="!tags.length && editing !== 'tags'" class="text-sm text-soft">No tags</p>
+        <p v-if="!tags.length && editing !== 'tags'" class="text-sm text-soft">No stitches</p>
         <TagEditor v-else v-model="tags" :show-input="editing === 'tags'" />
       </section>
     </div>

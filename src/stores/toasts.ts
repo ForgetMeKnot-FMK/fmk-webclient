@@ -18,7 +18,7 @@ export const useToastsStore = defineStore("toasts", () => {
   /**
    * Shows a message for 5 seconds (or until it is clicked away).
    *
-   * Example: `show("Couldn't save that change.", "error")`.
+   * Example: `show("Couldn't save that change. It slipped loose.", "error")`.
    *
    * @param {string} message What happened, as one or two short sentences
    * @param {"error" | "info"} kind How it looks
