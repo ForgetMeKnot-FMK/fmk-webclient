@@ -1,13 +1,20 @@
 <script setup lang="ts">
+import { usePasteKnot } from "@/composables/usePasteKnot";
 import { useNewKnotStore } from "@/stores/newKnot";
 import { Icon } from "@iconify/vue/offline";
 import { useRouter } from "vue-router";
 
 // Desktop's "New knot": a menu of knot types (see docs/plans/knot-types.md). Image is a file
-// picker: the editor opens with the picked images
+// picker: the editor opens with the picked images. Paste makes a knot of the clipboard (see
+// usePasteKnot)
 const router = useRouter();
 const newKnot = useNewKnotStore();
 const close = () => (document.activeElement as HTMLElement | null)?.blur();
+const { paste } = usePasteKnot();
+function pasted() {
+  close();
+  void paste();
+}
 
 function picked(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -39,6 +46,9 @@ function picked(e: Event) {
           <Icon icon="lucide:image" /> Image
           <input type="file" accept="image/*" multiple class="hidden" data-new-image @change="picked" />
         </label>
+      </li>
+      <li>
+        <button @click="pasted"><Icon icon="lucide:clipboard-paste" /> Paste as knot</button>
       </li>
     </ul>
   </div>

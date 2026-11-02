@@ -1,5 +1,5 @@
 import type { AutosaveInitial } from "@/composables/useAutosave";
-import { api } from "@/lib/FMK/api";
+import { api, ApiError } from "@/lib/FMK/api";
 import {
   decryptAttributes,
   decryptContent,
@@ -23,6 +23,7 @@ import { useSessionStore } from "@/stores/session";
 import { useSyncStore, type SyncResponse } from "@/stores/sync";
 import type { Knot } from "@/types/globals";
 import { knotBlobIds } from "@/lib/knotImages";
+import { deleteCachedKnots, getCachedKnot, putCachedKnot } from "@/lib/knotCache";
 import { LRUCache } from "lru-cache";
 import sodium from "libsodium-wrappers-sumo";
 import { defineStore } from "pinia";
@@ -37,7 +38,16 @@ export type OpenedKnot = { markdown: string; initial: AutosaveInitial };
 const openedSize = Math.floor(Number(import.meta.env.VITE_OPENED_KNOTS_CACHE_SIZE));
 const OPENED_MAX = openedSize > 0 ? openedSize : 20;
 
-// In-memory only: decrypted data never touches storage and is cleared on logout
+// A knot that can't be opened offline: this device never opened it, so it has no copy
+export class NotOnDeviceError extends Error {}
+
+// The server can't be reached (offline: fetch throws a TypeError), or can't answer now
+const unreachable = (e: unknown) =>
+  e instanceof TypeError ||
+  (e instanceof ApiError && (e.status === 408 || e.status === 429 || e.status >= 500));
+
+// In-memory only: decrypted data never touches storage and is cleared on logout. (Knots are also
+// kept on the device, still encrypted, see lib/knotCache.ts)
 export const useKnotsStore = defineStore("knots", () => {
   const session = useSessionStore();
 
@@ -127,6 +137,7 @@ export const useKnotsStore = defineStore("knots", () => {
       opened.delete(id);
       unreadableIds.delete(id);
     }
+    if (res.deleted.length) void deleteCachedKnots(res.deleted);
     for (const id of res.knots) opened.delete(id);
     if (res.knots.length) changed.value = { ids: res.knots };
     cards.value = [...byId.values()];
@@ -258,29 +269,45 @@ export const useKnotsStore = defineStore("knots", () => {
   /**
    * Fetches a knot and its attributes, and decrypts them.
    *
+   * 1. A knot made offline (a local id) comes from its waiting create in the outbox.
+   * 2. Otherwise ask the server, and keep the knot on the device (still encrypted).
+   * 3. If the server can't be reached, open the copy kept on the device instead, with the meta
+   *    its card has. An edit made offline that still waits in the outbox is newer: it wins.
+   *
+   * Example: offline after a restart, a knot opened yesterday opens from its kept copy.
+   *
    * @param {string} id The knot's id
    * @returns {Promise<OpenedKnot>} Its Markdown, and what the editor needs to save it
+   * @throws {NotOnDeviceError} Offline, for a knot this device never kept
    * @throws {Error} If the knot can't be fetched or decrypted
    */
   async function fetchKnot(id: string): Promise<OpenedKnot> {
     const key = masterKey();
-    // A knot made offline: from its waiting create, with the meta its card has
-    if (isLocalId(id)) {
-      const knot = await useOutboxStore().localKnot(id);
+    const fromCard = (knot: Knot) => {
       const knotKey = unwrapKnotKey(knot, key);
       const card = cards.value.find((c) => c.id === id);
-      const initial = {
-        doc: knot,
-        knotKey,
-        meta: card ? metaOf(card) : null,
-        cover: card?.cover ?? null,
-      };
+      const meta = card ? metaOf(card) : null;
+      const initial = { doc: knot, knotKey, meta, cover: card?.cover ?? null };
       return { markdown: decryptContent(knot, knotKey), initial };
+    };
+    // A knot made offline: from its waiting create, with the meta its card has
+    if (isLocalId(id)) return fromCard(await useOutboxStore().localKnot(id));
+    let knot: Knot;
+    let attrs: KnotAttributesRow | null;
+    try {
+      [knot, attrs] = await Promise.all([
+        api.get<Knot>(`/knot/${id}`),
+        api.get<KnotAttributesRow>(`/knot/${id}/attr`).catch(() => null), // may not exist yet
+      ]);
+    } catch (e) {
+      if (!unreachable(e)) throw e;
+      // Offline: an edit waiting in the outbox, else the copy kept on the device
+      const waiting = await useOutboxStore().localKnot(id).catch(() => null);
+      const kept = waiting ?? (await getCachedKnot(id));
+      if (!kept) throw new NotOnDeviceError(`Knot ${id} isn't kept on this device`);
+      return fromCard(kept);
     }
-    const [knot, attrs] = await Promise.all([
-      api.get<Knot>(`/knot/${id}`),
-      api.get<KnotAttributesRow>(`/knot/${id}/attr`).catch(() => null), // may not exist yet
-    ]);
+    void putCachedKnot(knot);
     const knotKey = unwrapKnotKey(knot, key);
     const data = attrs ? decryptAttributes(attrs, key) : null;
     const meta: KnotMeta | null = data ? metaOf(data) : null;
@@ -404,7 +431,12 @@ export const useKnotsStore = defineStore("knots", () => {
   const cached = (id: string) => opened.get(id);
   // Drops the opened copy, so the next open fetches the knot again
   const forget = (id: string) => opened.delete(id);
-  const remember = (id: string, knot: OpenedKnot) => opened.set(id, knot);
+  // An editor saved the knot: the copy in memory, and the one on the device (as the server has
+  // it: an edit still waiting in the outbox stays there, and wins offline)
+  function remember(id: string, knot: OpenedKnot) {
+    opened.set(id, knot);
+    if (!isLocalId(id)) void putCachedKnot(knot.initial.doc);
+  }
 
   function clear() {
     activeId.value = null;

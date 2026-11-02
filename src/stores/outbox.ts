@@ -419,10 +419,11 @@ export const useOutboxStore = defineStore("outbox", () => {
   }
 
   /**
-   * The knot as it was made offline, for opening it before the server has it.
+   * The knot as it waits in the queue: made offline (before the server has it), or edited
+   * offline (newer than the server's copy), for opening it while offline.
    *
-   * @param {string} id The knot's local id
-   * @returns {Promise<Knot>} The knot, from its waiting create
+   * @param {string} id The knot's id (a local one, or the server's)
+   * @returns {Promise<Knot>} The knot, from its waiting create or edit
    * @throws {Error} When it is not waiting
    */
   async function localKnot(id: string): Promise<Knot> {
@@ -438,7 +439,8 @@ export const useOutboxStore = defineStore("outbox", () => {
       id,
       owner_id: "",
       key_version: 1,
-      revision: 0,
+      // An edit of a knot the server has: the revision it is based on
+      revision: entry.body.revision ?? 0,
       created_at: now,
       updated_at: now,
     } as Knot;

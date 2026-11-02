@@ -1,6 +1,5 @@
-import { createRouter, createWebHistory } from "vue-router";
-// router/index.ts
 import { installViewTransitions } from "@/lib/viewTransitions";
+import { createRouter, createWebHistory } from "vue-router";
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -32,7 +31,7 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
-      // A share from another app (the share menu): Edit or Quick save (see src/sw.ts)
+      // PWA Share menu routes: Edit or Quick save (more in src/sw.ts)
       path: "/share",
       name: "share",
       component: () => import("@/pages/ShareView.vue"),
@@ -44,7 +43,7 @@ const router = createRouter({
       component: () => import("@/pages/EditorView.vue"),
       meta: { requiresAuth: true },
     },
-    // Any other address
+    // 404
     {
       path: "/:path(.*)*",
       name: "not-found",
@@ -55,11 +54,14 @@ const router = createRouter({
 
 import { useSessionStore } from "@/stores/session";
 
-installViewTransitions(router); // after createRouter(...)
+installViewTransitions(router); // after createRouter(...) is called
 
-// after createRouter(...):
-// Logged out: pages that need a login go to it. Logged in: the guest pages (login, register)
-// go on to where the login would have gone
+/**
+ * After createRouter(...) is called, these redirects are registered for guests and users:
+ *
+ * 1. For guests: pages that need auth go to /login
+ * 2. For users: /login and /register redirects to a specified page or `/knots`
+ */
 router.beforeEach((to) => {
   const loggedIn = useSessionStore().isLoggedIn;
   if (to.meta.requiresAuth && !loggedIn) {

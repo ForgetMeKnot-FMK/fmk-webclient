@@ -6,6 +6,7 @@ interface FMKSession {
   master_key: Uint8Array;
 }
 
+// Login and Register
 interface FMKAuth {
   login: (
     username: string,
@@ -21,6 +22,7 @@ interface FMKAuth {
   ) => Promise<boolean>;
 }
 
+// [Registration] Raw (unencoded) data related to encryption for a user
 interface FMKNewUserEncryptionDataRaw {
   authHash: Uint8Array;
   kdf_salt: Uint8Array;
@@ -31,6 +33,7 @@ interface FMKNewUserEncryptionDataRaw {
   encrypted_priv_key_iv: Uint8Array;
 }
 
+// [Registration] B64Encoded data related to encryption for a user
 interface FMKNewUserEncryptionDataEncoded {
   authHash: string;
   kdf_salt: string;
@@ -41,7 +44,10 @@ interface FMKNewUserEncryptionDataEncoded {
   encrypted_priv_key_iv: string;
 }
 
-// Knot (document) as returned by the server; []byte fields arrive base64-encoded
+/**
+ * Knot (document) as returned by the server
+ * Note: bytes are base64-encoded
+ */
 interface Knot {
   id: string;
   owner_id: string;
@@ -58,36 +64,53 @@ interface Knot {
   updated_at: string;
 }
 
+// [Login] Error messages
 interface LoginError {
   message: "user not found" | "wrong credentials" | "no connection";
 }
 
-// Options for one API request
+// Options for each API request
 interface FMKRequestOptions {
-  // Send the session's Bearer header (default true; false for register, prelogin and login)
+  /**
+   * If true, we send the session's Bearer header
+   * (default: true. Should be false for register, prelogin and login)
+   */
   auth?: boolean;
-  // Let the request finish if the page closes (autosave). Browsers cap such bodies at 64 KB
+  /**
+   * Let the request finish if the page closes (autosave).
+   * Note: Browser will cap the body at 64 KB
+   */
   keepalive?: boolean;
 }
 
 // A non-2xx API response
 interface FMKApiError extends Error {
   status: number;
-  // The parsed JSON response, if any
+  // Parsed JSON response, if any
   body: unknown;
 }
 
-// The server API. Paths are relative to `baseUrl` (e.g. "/knot/abc/attr"); bodies are JSON both
-// ways, and an empty response (e.g. 204) resolves to undefined. Every call rejects with an
-// FMKApiError on a non-2xx response
+/**
+ *
+ * The server API for FMK
+ *
+ * Details:
+ * + Paths are relative to `baseUrl` (e.g. "/knot/abc/attr").
+ * + Bodies are JSON (both ways).
+ * + Empty responses (e.g. 204) resolve to `undefined`.
+ * + The call rejects with an FMKApiError on a non-2xx response
+ */
 interface FMKAPI {
   readonly baseUrl: string;
   get<T>(path: string, options?: FMKRequestOptions): Promise<T>;
   post<T = void>(path: string, body: unknown, options?: FMKRequestOptions): Promise<T>;
   put<T = void>(path: string, body: unknown, options?: FMKRequestOptions): Promise<T>;
   delete<T = void>(path: string, options?: FMKRequestOptions): Promise<T>;
-  // Raw bytes both ways (blobs): GET gives the bytes; PUT sends them, with extra headers, and
-  // reports its progress (0 to 1)
+  /**
+   * Raw bytes both ways (blobs):
+   * + GET fetches the bytes from the API.
+   * + PUT sends bytes to the API, with extra headers, and reports its progress (0 to 1, fractional)
+   */
   getBytes(path: string, options?: FMKRequestOptions): Promise<Uint8Array>;
   putBytes<T = void>(
     path: string,
@@ -97,12 +120,14 @@ interface FMKAPI {
   ): Promise<T>;
 }
 
+// Knot card colors
 interface KnotColor {
   readonly name: string;
   readonly swatch: string;
   readonly card: string;
 }
 
+// FMK Core Utils (consolidates API, Auth, and encryption/decryption functionality)
 interface FMKCore {
   b64enc: (bytes: Uint8Array) => string;
   b64enc_urlsafe: (bytes: Uint8Array) => string;
@@ -145,7 +170,6 @@ interface FMKCore {
 }
 
 declare global {
-  // Development only (see RichEditor.vue and lib/FMK/index.ts)
   interface Window {
     editor?: Editor;
     FMK?: FMKCore;

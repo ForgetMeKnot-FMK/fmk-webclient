@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import KnotLoader from "@/components/KnotLoader.vue";
 import KnotEditor from "@/components/KnotEditor.vue";
-import { useKnotsStore, type OpenedKnot } from "@/stores/knots";
+import { NotOnDeviceError, useKnotsStore, type OpenedKnot } from "@/stores/knots";
 import { useNewKnotStore } from "@/stores/newKnot";
 import { isLocalId } from "@/stores/outbox";
 import { computed, ref, watch } from "vue";
@@ -36,6 +36,11 @@ function startOf(type: unknown): Start | undefined {
   }
 }
 const error = ref("");
+// Why a knot couldn't open: offline, a knot this device never opened has no copy here
+const openError = (e: unknown) =>
+  e instanceof NotOnDeviceError
+    ? "This knot isn't on this device yet. Open it once you're back online."
+    : "Couldn't open this knot.";
 
 // Identifies the mounted editor; only changes when a different knot is opened
 const editorKey = ref("");
@@ -67,7 +72,7 @@ watch(
       state.value = await knots.prefetch(id);
     } catch (e) {
       console.error(e);
-      error.value = "Couldn't open this knot.";
+      error.value = openError(e);
     }
   },
   { immediate: true },
@@ -89,7 +94,7 @@ async function reload() {
     state.value = await knots.prefetch(id);
   } catch (e) {
     console.error(e);
-    error.value = "Couldn't open this knot.";
+    error.value = openError(e);
   }
 }
 

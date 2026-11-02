@@ -1,5 +1,6 @@
-// The service worker (src/sw.ts): a worker, not a page, so it gets the WebWorker types instead
-// of the DOM's (the two can't be in one project)
+// The service worker (src/sw.ts): a worker, not a page
+// so it should get the WebWorker types instead of the DOM's
+// Note: the two can't be in one project
 {
   "extends": "./tsconfig.app.json",
   "include": ["src/sw.ts"],

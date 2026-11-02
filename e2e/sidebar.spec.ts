@@ -77,7 +77,7 @@ test("50. trash: deleted knots are listed there and can be restored", async ({ p
   await page.screenshot({ path: "test-results/sidebar-trash.png" });
   await item.getByRole("button", { name: "Restore" }).click();
   await expect(item).toHaveCount(0);
-  await expect(page.getByText("The trash is empty. Every knot holds.")).toBeVisible();
+  await expect(page.getByText("The trash is empty. Nothing has been cut loose.")).toBeVisible();
 
   await sidebar(page).getByRole("link", { name: "All knots" }).click();
   await expect(page.locator(".card", { hasText: "Dal" })).toBeVisible();

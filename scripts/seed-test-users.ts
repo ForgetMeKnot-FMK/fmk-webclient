@@ -1,23 +1,32 @@
-// Creates and seeds the manual-testing accounts (test0 to test8) against the real API. test6 and
-// test7 get knots of every type (images, SVGs, several images, checklists), which needs
-// ImageMagick (`magick`) to make the images. test8 gets knots with YouTube embeds.
-// Idempotent: existing users are logged into, and only seeded when they have no knots.
-// Seeded knots get tags, labels and a category. The labels and categories themselves are
-// saved in the user's user_attributes.
-//
-//   bun run seed:test-users            # create + seed whatever is missing
-//   bun run seed:test-users --reset    # delete the test users' knots, then reseed
-//
-// Uses the same crypto scheme as src/lib/FMK (register, login, knot/attribute sealing);
-// kept standalone because the app's modules depend on Pinia stores.
+/**
+ * Creates and seeds the manual-testing accounts (test0 to test8) against the real API.
+ * Special cases:
+ *
+ * + test6 and test7 adds knots of every type
+ *   (images, SVGs, several images, checklists), which needs
+ *   ImageMagick (`magick`) to make the images.
+ *
+ * + test8 adds knots with YouTube embeds.
+ *
+ * Idempotent: existing users are logged into, and only seeded when they have no knots.
+ *
+ * Seeded knots also have tags, labels and a category.
+ * The labels and categories themselves are saved in the user's user_attributes.
+ *
+ *   bun run seed:test-users            # create + seed whatever is missing
+ *   bun run seed:test-users --reset    # delete the test users' knots, then reseed
+ *
+ * Uses the same crypto scheme as src/lib/FMK (register, login, knot/attribute sealing).
+ * This is kept as a standalone script because the app's modules depend on Pinia stores.
+ */
+import sodium from "libsodium-wrappers-sumo";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import sodium from "libsodium-wrappers-sumo";
-// The app's own helpers (no Pinia in these): titles, previews, sealing, and blob encryption
+// The app's own helpers (no Pinia): titles, previews, sealing, and blob encryption
 import { blobSha256, dedupTag, encryptBlob, wrapBlobKey } from "../src/lib/FMK/blobs";
-import { previewOf as appPreviewOf, seal, titleOf as appTitleOf } from "../src/lib/FMK/crypto";
+import { previewOf as appPreviewOf, titleOf as appTitleOf, seal } from "../src/lib/FMK/crypto";
 
 const PASSWORD = "test1234";
 const BASE_URL = `${process.env.VITE_API_BASE_URL}/api/v1`;
@@ -33,9 +42,21 @@ const USERS: { name: string; username: string; seed: Seed }[] = [
   { name: "Test Three", username: "test3", seed: { count: 18, pinned: 4, colors: false } },
   { name: "Test Four", username: "test4", seed: { count: 18, pinned: 4, colors: true } },
   { name: "Test Five", username: "test5", seed: { count: 200, pinned: 12, colors: true } },
-  { name: "Test Six", username: "test6", seed: { count: 18, pinned: 3, colors: true, types: true } },
-  { name: "Test Seven", username: "test7", seed: { count: 120, pinned: 10, colors: true, types: true } },
-  { name: "Test Eight", username: "test8", seed: { count: 10, pinned: 2, colors: true, embeds: true } },
+  {
+    name: "Test Six",
+    username: "test6",
+    seed: { count: 18, pinned: 3, colors: true, types: true },
+  },
+  {
+    name: "Test Seven",
+    username: "test7",
+    seed: { count: 120, pinned: 10, colors: true, types: true },
+  },
+  {
+    name: "Test Eight",
+    username: "test8",
+    seed: { count: 10, pinned: 2, colors: true, embeds: true },
+  },
 ];
 
 // Same names as KNOT_COLORS in src/lib/FMK/colors.ts
@@ -62,7 +83,12 @@ const CATEGORIES: Record<string, { name: string; parent: string | null; order: n
   sketches: { name: "Sketches", parent: "photos", order: 0 },
   lists: { name: "Lists", parent: null, order: 4 },
 };
-type Note = { md: string; tags: string[]; labels: (keyof typeof LABELS)[]; category: string | null };
+type Note = {
+  md: string;
+  tags: string[];
+  labels: (keyof typeof LABELS)[];
+  category: string | null;
+};
 
 // Varied lengths, so the masonry index has cards of different heights
 const NOTES: Note[] = [
@@ -227,7 +253,10 @@ const SVGS: Record<string, string> = {
 type PoolImage = { file: string; w: number; h: number; thumb: string; tw: number; th: number };
 
 const size = (file: string) =>
-  execFileSync("magick", ["identify", "-format", "%w %h", file]).toString().split(" ").map(Number) as [number, number];
+  execFileSync("magick", ["identify", "-format", "%w %h", file])
+    .toString()
+    .split(" ")
+    .map(Number) as [number, number];
 
 /**
  * Makes the images the typed knots use, once (kept in the temp folder): the photos as WebP,
@@ -242,7 +271,8 @@ function imagePool(): Record<string, PoolImage> {
   const pool: Record<string, PoolImage> = {};
   const add = (name: string, file: string) => {
     const thumb = join(IMAGE_DIR, `${name}.thumb.webp`);
-    if (!existsSync(thumb)) execFileSync("magick", [file, "-resize", "480x960>", "-quality", "85", thumb]);
+    if (!existsSync(thumb))
+      execFileSync("magick", [file, "-resize", "480x960>", "-quality", "85", thumb]);
     const [w, h] = size(file);
     const [tw, th] = size(thumb);
     pool[name] = { file, w, h, thumb, tw, th };
@@ -250,7 +280,16 @@ function imagePool(): Record<string, PoolImage> {
   for (const [name, p] of Object.entries(PHOTOS)) {
     const file = join(IMAGE_DIR, `${name}.webp`);
     if (!existsSync(file))
-      execFileSync("magick", ["-seed", String(p.seed), "-size", p.size, `plasma:${p.colors}`, "-quality", "85", file]);
+      execFileSync("magick", [
+        "-seed",
+        String(p.seed),
+        "-size",
+        p.size,
+        `plasma:${p.colors}`,
+        "-quality",
+        "85",
+        file,
+      ]);
     add(name, file);
   }
   for (const [name, svg] of Object.entries(SVGS)) {
@@ -274,9 +313,12 @@ function imagePool(): Record<string, PoolImage> {
 async function uploadBlob(token: string, masterKey: Uint8Array, bytes: Uint8Array, dedup: boolean) {
   const tag = dedup ? dedupTag(bytes, masterKey) : undefined;
   if (tag) {
-    const found = await request<{ id: string }>("GET", `/blob?tag=${encodeURIComponent(tag)}`, undefined, token).catch(
-      (e) => ((e as { status?: number }).status === 404 ? null : Promise.reject(e)),
-    );
+    const found = await request<{ id: string }>(
+      "GET",
+      `/blob?tag=${encodeURIComponent(tag)}`,
+      undefined,
+      token,
+    ).catch((e) => ((e as { status?: number }).status === 404 ? null : Promise.reject(e)));
     if (found) return found.id;
   }
   const id = crypto.randomUUID();
@@ -306,22 +348,36 @@ const NONCE = () => sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_
 
 const aead = (plain: string | Uint8Array, key: Uint8Array, ad: string | null) => {
   const iv = NONCE();
-  return { data: b64(sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, ad, null, iv, key)), iv: b64(iv) };
+  return {
+    data: b64(sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, ad, null, iv, key)),
+    iv: b64(iv),
+  };
 };
 const unaead = (data: string, iv: string, key: Uint8Array, ad: string | null) =>
   sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, unb64(data), ad, unb64(iv), key);
 
-const encrKey = (secret: Uint8Array) => sodium.crypto_kdf_derive_from_key(32, 1, "fmk_encr", secret);
+const encrKey = (secret: Uint8Array) =>
+  sodium.crypto_kdf_derive_from_key(32, 1, "fmk_encr", secret);
 const authHash = (secret: Uint8Array) =>
   sodium.crypto_hash_sha256(sodium.crypto_kdf_derive_from_key(32, 2, "fmk_auth", secret));
 
 const lines = (md: string) => md.split("\n").filter((l) => l.trim());
 const titleOf = (md: string) => (lines(md)[0] ?? "").replace(/^#+\s*/, "").slice(0, 200);
-const previewOf = (md: string) => lines(md).slice(1).join("\n").replace(/^#+\s*/, "").slice(0, 300);
+const previewOf = (md: string) =>
+  lines(md)
+    .slice(1)
+    .join("\n")
+    .replace(/^#+\s*/, "")
+    .slice(0, 300);
 
 // --- API ---
 
-async function request<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -331,7 +387,10 @@ async function request<T>(method: string, path: string, body?: unknown, token?: 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  if (!res.ok) throw Object.assign(new Error(`${method} ${path}: HTTP ${res.status} ${text}`), { status: res.status });
+  if (!res.ok)
+    throw Object.assign(new Error(`${method} ${path}: HTTP ${res.status} ${text}`), {
+      status: res.status,
+    });
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
@@ -373,21 +432,35 @@ type Login = {
 };
 
 async function login(username: string, pre: Prelogin) {
-  const secret = sodium.crypto_pwhash(32, PASSWORD, unb64(pre.kdf_salt), pre.kdf_iterations, pre.kdf_mem_kib, pre.kdf_algo);
+  const secret = sodium.crypto_pwhash(
+    32,
+    PASSWORD,
+    unb64(pre.kdf_salt),
+    pre.kdf_iterations,
+    pre.kdf_mem_kib,
+    pre.kdf_algo,
+  );
   const res = await request<Login>("POST", "/login", { username, authHash: b64(authHash(secret)) });
   const kek = encrKey(secret);
   const masterKey = unaead(res.encrypted_master_key, res.encrypted_master_key_iv, kek, null);
   const privKey = unaead(res.encrypted_priv_key, res.encrypted_priv_key_iv, kek, null);
-  const sessionId = sodium.crypto_box_seal_open(unb64(res.sealed_session_id), unb64(res.pub_key_x25519), privKey);
+  const sessionId = sodium.crypto_box_seal_open(
+    unb64(res.sealed_session_id),
+    unb64(res.pub_key_x25519),
+    privKey,
+  );
   // Same variant the app uses (stores/session.ts): the server hashed URL-safe, unpadded base64
-  return { token: sodium.to_base64(sessionId, sodium.base64_variants.URLSAFE_NO_PADDING), masterKey };
+  return {
+    token: sodium.to_base64(sessionId, sodium.base64_variants.URLSAFE_NO_PADDING),
+    masterKey,
+  };
 }
 
 // --- Seeding ---
 
 // Deterministic, so reseeding gives the same pins and colors
 function rng(seed: number) {
-  return () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  return () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
 }
 
 type Ids = { labels: Record<string, string>; categories: Record<string, string> };
@@ -408,20 +481,31 @@ async function seedUserAttributes(token: string, masterKey: Uint8Array): Promise
       { name, parentId: parent && ids.categories[parent]!, order },
     ]),
   );
-  const sealed = aead(JSON.stringify({ knots: { labels, categories } }), masterKey, "user_attributes");
+  const sealed = aead(
+    JSON.stringify({ knots: { labels, categories } }),
+    masterKey,
+    "user_attributes",
+  );
   const body = { data: sealed.data, data_iv: sealed.iv };
 
   // PUT needs the revision of the row it replaces; with no row yet, POST
-  const current = await request<{ revision: number }>("GET", "/user/attr", undefined, token).catch((e) => {
-    if ((e as { status?: number }).status === 404) return null;
-    throw e;
-  });
+  const current = await request<{ revision: number }>("GET", "/user/attr", undefined, token).catch(
+    (e) => {
+      if ((e as { status?: number }).status === 404) return null;
+      throw e;
+    },
+  );
   if (current) await request("PUT", "/user/attr", { ...body, revision: current.revision }, token);
   else await request("POST", "/user/attr", body, token);
   return ids;
 }
 
-async function seedKnots(token: string, masterKey: Uint8Array, { count, pinned, colors }: Seed, username: string) {
+async function seedKnots(
+  token: string,
+  masterKey: Uint8Array,
+  { count, pinned, colors }: Seed,
+  username: string,
+) {
   const random = rng([...username].reduce((a, c) => a + c.charCodeAt(0), 0));
   const ids = await seedUserAttributes(token, masterKey);
   const now = Date.now();
@@ -448,7 +532,8 @@ async function seedKnots(token: string, masterKey: Uint8Array, { count, pinned, 
       token,
     );
     // Pin every few knots, spread through the list; ~1 in 4 colored knots keeps the default
-    const pin = pinned > 0 && i % Math.floor(count / pinned) === 0 && i / Math.floor(count / pinned) < pinned;
+    const pin =
+      pinned > 0 && i % Math.floor(count / pinned) === 0 && i / Math.floor(count / pinned) < pinned;
     const color = colors && random() > 0.25 ? COLORS[Math.floor(random() * COLORS.length)]! : null;
     const attrs = JSON.stringify({
       color,
@@ -465,7 +550,12 @@ async function seedKnots(token: string, masterKey: Uint8Array, { count, pinned, 
       cover: null,
     });
     const sealed = aead(attrs, masterKey, "knot_attributes");
-    await request("POST", `/knot/${knot.id}/attr`, { data: sealed.data, data_iv: sealed.iv }, token);
+    await request(
+      "POST",
+      `/knot/${knot.id}/attr`,
+      { data: sealed.data, data_iv: sealed.iv },
+      token,
+    );
   }
 }
 
@@ -485,32 +575,145 @@ type TypedNote = {
 
 const TYPED_NOTES: TypedNote[] = [
   // Image knots: a photo and a caption (the card shows the cover and the caption)
-  { md: (i) => `# Lake morning\n\n${i("lake")}\n\nMist over the water before seven. Nobody else around.`, tags: ["photo", "outdoors"], labels: ["personal"], category: "photos" },
-  { md: (i) => `${i("forest")}\n\nForest trail behind the cabin. Good for a short walk after lunch.`, tags: ["photo", "walks"], labels: ["personal"], category: "travel" },
-  { md: (i) => `# Sunset from the roof\n\n${i("sunset")}\n\nOrange first, then purple for about ten minutes.`, tags: ["photo"], labels: ["ideas"], category: "photos", color: "warning" },
-  { md: (i) => `# Berries\n\n${i("berries")}\n\nFor the jam: about two kilos.`, tags: ["photo", "food"], labels: ["home"], category: "food" },
+  {
+    md: (i) =>
+      `# Lake morning\n\n${i("lake")}\n\nMist over the water before seven. Nobody else around.`,
+    tags: ["photo", "outdoors"],
+    labels: ["personal"],
+    category: "photos",
+  },
+  {
+    md: (i) =>
+      `${i("forest")}\n\nForest trail behind the cabin. Good for a short walk after lunch.`,
+    tags: ["photo", "walks"],
+    labels: ["personal"],
+    category: "travel",
+  },
+  {
+    md: (i) =>
+      `# Sunset from the roof\n\n${i("sunset")}\n\nOrange first, then purple for about ten minutes.`,
+    tags: ["photo"],
+    labels: ["ideas"],
+    category: "photos",
+    color: "warning",
+  },
+  {
+    md: (i) => `# Berries\n\n${i("berries")}\n\nFor the jam: about two kilos.`,
+    tags: ["photo", "food"],
+    labels: ["home"],
+    category: "food",
+  },
   // SVG knots
-  { md: (i) => `# Sunrise sketch\n\n${i("sunrise")}\n\nA quick vector drawing for the blog header.`, tags: ["svg", "drawing"], labels: ["ideas"], category: "sketches" },
-  { md: (i) => `# Route to the lookout\n\n${i("map")}\n\nStart at the blue dot, the red one is the top.`, tags: ["svg", "map"], labels: ["personal"], category: "travel", color: "info" },
-  { md: (i) => `# Logo idea\n\n${i("knot")}\n\nThree loops, tied. Too busy?`, tags: ["svg", "design"], labels: ["work", "ideas"], category: "fmk" },
+  {
+    md: (i) => `# Sunrise sketch\n\n${i("sunrise")}\n\nA quick vector drawing for the blog header.`,
+    tags: ["svg", "drawing"],
+    labels: ["ideas"],
+    category: "sketches",
+  },
+  {
+    md: (i) =>
+      `# Route to the lookout\n\n${i("map")}\n\nStart at the blue dot, the red one is the top.`,
+    tags: ["svg", "map"],
+    labels: ["personal"],
+    category: "travel",
+    color: "info",
+  },
+  {
+    md: (i) => `# Logo idea\n\n${i("knot")}\n\nThree loops, tied. Too busy?`,
+    tags: ["svg", "design"],
+    labels: ["work", "ideas"],
+    category: "fmk",
+  },
   // Several images (the first one is the cover)
-  { md: (i) => `# Road trip\n\n${i("desert")}\n\n${i("coast")}\n\n${i("night")}\n\nThree stops on the way north.`, tags: ["photo", "trip"], labels: ["personal"], category: "travel" },
-  { md: (i) => `# Garden, before and after\n\n${i("meadow")}\n\n${i("forest")}\n\nSpring, then July.`, tags: ["photo", "garden"], labels: ["home"], category: "life" },
-  { md: (i) => `# Q3 numbers\n\n${i("chart")}\n\n${i("lake")}\n\nThe chart, and the offsite venue.`, tags: ["work", "svg"], labels: ["work"], category: "projects" },
+  {
+    md: (i) =>
+      `# Road trip\n\n${i("desert")}\n\n${i("coast")}\n\n${i("night")}\n\nThree stops on the way north.`,
+    tags: ["photo", "trip"],
+    labels: ["personal"],
+    category: "travel",
+  },
+  {
+    md: (i) =>
+      `# Garden, before and after\n\n${i("meadow")}\n\n${i("forest")}\n\nSpring, then July.`,
+    tags: ["photo", "garden"],
+    labels: ["home"],
+    category: "life",
+  },
+  {
+    md: (i) => `# Q3 numbers\n\n${i("chart")}\n\n${i("lake")}\n\nThe chart, and the offsite venue.`,
+    tags: ["work", "svg"],
+    labels: ["work"],
+    category: "projects",
+  },
   // Checklists: both toggles (ticked items moved down and grouped)
-  { md: () => `- [ ] Bread\n- [ ] Coffee beans\n- [ ] Spinach\n- [x] Milk\n- [x] Eggs`, tags: ["shopping"], labels: ["home"], category: "lists", sortChecked: true, groupChecked: true },
-  { md: () => `# Packing\n\n- [ ] Charger\n- [ ] Rain jacket\n  - [ ] The light one\n- [ ] Book\n- [x] Passport\n- [x] Tickets`, tags: ["travel", "packing"], labels: ["personal", "urgent"], category: "lists", sortChecked: true, groupChecked: true, color: "accent" },
+  {
+    md: () => `- [ ] Bread\n- [ ] Coffee beans\n- [ ] Spinach\n- [x] Milk\n- [x] Eggs`,
+    tags: ["shopping"],
+    labels: ["home"],
+    category: "lists",
+    sortChecked: true,
+    groupChecked: true,
+  },
+  {
+    md: () =>
+      `# Packing\n\n- [ ] Charger\n- [ ] Rain jacket\n  - [ ] The light one\n- [ ] Book\n- [x] Passport\n- [x] Tickets`,
+    tags: ["travel", "packing"],
+    labels: ["personal", "urgent"],
+    category: "lists",
+    sortChecked: true,
+    groupChecked: true,
+    color: "accent",
+  },
   // Checklists: ticked items moved down, not grouped
-  { md: () => `# Release checklist\n\n- [ ] Changelog\n- [ ] Tag the build\n- [x] Tests pass\n- [x] Review`, tags: ["work"], labels: ["work"], category: "fmk", sortChecked: true },
+  {
+    md: () =>
+      `# Release checklist\n\n- [ ] Changelog\n- [ ] Tag the build\n- [x] Tests pass\n- [x] Review`,
+    tags: ["work"],
+    labels: ["work"],
+    category: "fmk",
+    sortChecked: true,
+  },
   // Checklists: toggles off (ticked items stay where they are)
-  { md: () => `# Weekend\n\n- [x] Laundry\n- [ ] Call mom\n- [x] Groceries\n- [ ] Fix the bike`, tags: ["weekend"], labels: ["personal"], category: "life" },
+  {
+    md: () => `# Weekend\n\n- [x] Laundry\n- [ ] Call mom\n- [x] Groceries\n- [ ] Fix the bike`,
+    tags: ["weekend"],
+    labels: ["personal"],
+    category: "life",
+  },
   // An image knot with a checklist
-  { md: (i) => `# Jam day\n\n${i("berries")}\n\n- [ ] Jars\n- [ ] Sugar\n- [x] Berries`, tags: ["food", "photo"], labels: ["home"], category: "food", sortChecked: true, groupChecked: true },
+  {
+    md: (i) => `# Jam day\n\n${i("berries")}\n\n- [ ] Jars\n- [ ] Sugar\n- [x] Berries`,
+    tags: ["food", "photo"],
+    labels: ["home"],
+    category: "food",
+    sortChecked: true,
+    groupChecked: true,
+  },
   // Rich text: a table, math, code and a collapsible section
-  { md: () => `# Knots and uses\n\n| Knot | Use |\n| --- | --- |\n| Bowline | A fixed loop |\n| Clove | Around a post |\n\nInline math: $E = mc^2$\n\n:::details\n\n:::detailsSummary\n\nMore\n\n:::\n\n:::detailsContent\n\nA sheet bend joins two ropes.\n\n:::\n\n:::`, tags: ["reference"], labels: ["ideas"], category: "reading" },
+  {
+    md: () =>
+      `# Knots and uses\n\n| Knot | Use |\n| --- | --- |\n| Bowline | A fixed loop |\n| Clove | Around a post |\n\nInline math: $E = mc^2$\n\n:::details\n\n:::detailsSummary\n\nMore\n\n:::\n\n:::detailsContent\n\nA sheet bend joins two ropes.\n\n:::\n\n:::`,
+    tags: ["reference"],
+    labels: ["ideas"],
+    category: "reading",
+  },
   // Archived: an image knot and a checklist (they keep their category)
-  { md: (i) => `# Old flat\n\n${i("night")}\n\nThe view from the old kitchen window.`, tags: ["photo"], labels: ["personal"], category: "photos", archived: true },
-  { md: () => `- [x] Boxes\n- [x] Movers\n- [x] Keys back`, tags: ["moving"], labels: ["home"], category: "lists", sortChecked: true, groupChecked: true, archived: true },
+  {
+    md: (i) => `# Old flat\n\n${i("night")}\n\nThe view from the old kitchen window.`,
+    tags: ["photo"],
+    labels: ["personal"],
+    category: "photos",
+    archived: true,
+  },
+  {
+    md: () => `- [x] Boxes\n- [x] Movers\n- [x] Keys back`,
+    tags: ["moving"],
+    labels: ["home"],
+    category: "lists",
+    sortChecked: true,
+    groupChecked: true,
+    archived: true,
+  },
 ];
 
 // --- Embed knots (test8): YouTube embeds, alone and with other content ---
@@ -525,16 +728,76 @@ const STEEL = "R6MlUcmOul8";
 const LAUNDROMAT = "Y-rmzh0PI3c";
 
 const EMBED_NOTES: TypedNote[] = [
-  { md: () => `# Big Buck Bunny\n\n${yt(BUNNY)}\n\nThe short with the rabbit. Good for testing a plain embed.`, tags: ["video"], labels: ["ideas"], category: "reading" },
-  { md: () => `# Sintel, from the fight\n\n${yt(SINTEL, 300)}\n\nStarts five minutes in.`, tags: ["video"], labels: ["personal"], category: "reading", color: "info" },
-  { md: () => `# Open movies\n\n${yt(STEEL)}\n\n${yt(LAUNDROMAT)}\n\nTwo in one knot.`, tags: ["video", "list"], labels: ["ideas"], category: "reading" },
-  { md: (i) => `# Lake, then a film\n\n${i("lake")}\n\n${yt(BUNNY)}\n\nThe photo is the cover; the embed comes after.`, tags: ["video", "photo"], labels: ["personal"], category: "photos" },
-  { md: () => `# Movie night\n\n${yt(SINTEL)}\n\n- [ ] Popcorn\n- [ ] Blanket\n- [x] Pick the film`, tags: ["video", "weekend"], labels: ["home"], category: "lists", sortChecked: true, groupChecked: true },
-  { md: () => `# Runtimes\n\n| Film | Minutes |\n| --- | --- |\n| Big Buck Bunny | 10 |\n| Tears of Steel | 12 |\n\n${yt(STEEL)}`, tags: ["video", "reference"], labels: ["work"], category: "reading" },
-  { md: () => `# Folded away\n\n:::details\n\n:::detailsSummary\n\nWatch\n\n:::\n\n:::detailsContent\n\n${yt(LAUNDROMAT)}\n\n:::\n\n:::`, tags: ["video"], labels: ["ideas"], category: "reading" },
-  { md: () => `${yt(BUNNY)}\n\nNo title line: the card shows this caption.`, tags: ["video"], labels: [], category: null },
-  { md: () => `# Tears of Steel, the ending\n\n${yt(STEEL, 600)}\n\nMath for the frame rate: $24 \\times 60 = 1440$ frames a minute.`, tags: ["video", "math"], labels: ["work"], category: "projects", color: "accent" },
-  { md: () => `# Watched\n\n${yt(LAUNDROMAT)}\n\nSeen it; kept for later.`, tags: ["video"], labels: ["personal"], category: "reading", archived: true },
+  {
+    md: () =>
+      `# Big Buck Bunny\n\n${yt(BUNNY)}\n\nThe short with the rabbit. Good for testing a plain embed.`,
+    tags: ["video"],
+    labels: ["ideas"],
+    category: "reading",
+  },
+  {
+    md: () => `# Sintel, from the fight\n\n${yt(SINTEL, 300)}\n\nStarts five minutes in.`,
+    tags: ["video"],
+    labels: ["personal"],
+    category: "reading",
+    color: "info",
+  },
+  {
+    md: () => `# Open movies\n\n${yt(STEEL)}\n\n${yt(LAUNDROMAT)}\n\nTwo in one knot.`,
+    tags: ["video", "list"],
+    labels: ["ideas"],
+    category: "reading",
+  },
+  {
+    md: (i) =>
+      `# Lake, then a film\n\n${i("lake")}\n\n${yt(BUNNY)}\n\nThe photo is the cover; the embed comes after.`,
+    tags: ["video", "photo"],
+    labels: ["personal"],
+    category: "photos",
+  },
+  {
+    md: () => `# Movie night\n\n${yt(SINTEL)}\n\n- [ ] Popcorn\n- [ ] Blanket\n- [x] Pick the film`,
+    tags: ["video", "weekend"],
+    labels: ["home"],
+    category: "lists",
+    sortChecked: true,
+    groupChecked: true,
+  },
+  {
+    md: () =>
+      `# Runtimes\n\n| Film | Minutes |\n| --- | --- |\n| Big Buck Bunny | 10 |\n| Tears of Steel | 12 |\n\n${yt(STEEL)}`,
+    tags: ["video", "reference"],
+    labels: ["work"],
+    category: "reading",
+  },
+  {
+    md: () =>
+      `# Folded away\n\n:::details\n\n:::detailsSummary\n\nWatch\n\n:::\n\n:::detailsContent\n\n${yt(LAUNDROMAT)}\n\n:::\n\n:::`,
+    tags: ["video"],
+    labels: ["ideas"],
+    category: "reading",
+  },
+  {
+    md: () => `${yt(BUNNY)}\n\nNo title line: the card shows this caption.`,
+    tags: ["video"],
+    labels: [],
+    category: null,
+  },
+  {
+    md: () =>
+      `# Tears of Steel, the ending\n\n${yt(STEEL, 600)}\n\nMath for the frame rate: $24 \\times 60 = 1440$ frames a minute.`,
+    tags: ["video", "math"],
+    labels: ["work"],
+    category: "projects",
+    color: "accent",
+  },
+  {
+    md: () => `# Watched\n\n${yt(LAUNDROMAT)}\n\nSeen it; kept for later.`,
+    tags: ["video"],
+    labels: ["personal"],
+    category: "reading",
+    archived: true,
+  },
 ];
 
 /**
@@ -569,11 +832,13 @@ async function seedTypedKnots(
   const images = new Map<string, string>(); // name → blob id
   const thumbs = new Map<string, string>(); // name → thumbnail blob id
   const imageId = async (name: string) => {
-    if (!images.has(name)) images.set(name, await uploadBlob(token, masterKey, readFileSync(pool[name]!.file), true));
+    if (!images.has(name))
+      images.set(name, await uploadBlob(token, masterKey, readFileSync(pool[name]!.file), true));
     return images.get(name)!;
   };
   const thumbId = async (name: string) => {
-    if (!thumbs.has(name)) thumbs.set(name, await uploadBlob(token, masterKey, readFileSync(pool[name]!.thumb), false));
+    if (!thumbs.has(name))
+      thumbs.set(name, await uploadBlob(token, masterKey, readFileSync(pool[name]!.thumb), false));
     return thumbs.get(name)!;
   };
 
@@ -585,16 +850,26 @@ async function seedTypedKnots(
     let md = note.md(placeholder);
     for (const name of used) {
       const p = pool[name]!;
-      md = md.replace(`@@${name}@@`, `![${name}](fmk:img/${await imageId(name)}?w=${p.w}&h=${p.h})`);
+      md = md.replace(
+        `@@${name}@@`,
+        `![${name}](fmk:img/${await imageId(name)}?w=${p.w}&h=${p.h})`,
+      );
     }
     const copy = Math.floor(i / notes.length);
     if (copy) md = md.replace(/^(#.*|- \[[ x]\] .*)$/m, (line) => `${line} (${copy + 1})`);
 
     const first = used[0];
     const cover = first
-      ? { id: await thumbId(first), source: await imageId(first), w: pool[first]!.tw, h: pool[first]!.th }
+      ? {
+          id: await thumbId(first),
+          source: await imageId(first),
+          w: pool[first]!.tw,
+          h: pool[first]!.th,
+        }
       : null;
-    const blobIds = [...new Set([...(await Promise.all(used.map(imageId))), ...(cover ? [cover.id] : [])])];
+    const blobIds = [
+      ...new Set([...(await Promise.all(used.map(imageId))), ...(cover ? [cover.id] : [])]),
+    ];
 
     const knotKey = sodium.crypto_aead_xchacha20poly1305_ietf_keygen();
     const content = seal(md, knotKey, "content");
@@ -614,8 +889,14 @@ async function seedTypedKnots(
       },
       token,
     );
-    const pin = !note.archived && pinned > 0 && i % Math.floor(count / pinned) === 0 && i / Math.floor(count / pinned) < pinned;
-    const color = note.color ?? (colors && random() > 0.3 ? COLORS[Math.floor(random() * COLORS.length)]! : null);
+    const pin =
+      !note.archived &&
+      pinned > 0 &&
+      i % Math.floor(count / pinned) === 0 &&
+      i / Math.floor(count / pinned) < pinned;
+    const color =
+      note.color ??
+      (colors && random() > 0.3 ? COLORS[Math.floor(random() * COLORS.length)]! : null);
     const attrs = JSON.stringify({
       color,
       pinned: pin,
@@ -631,7 +912,12 @@ async function seedTypedKnots(
       cover,
     });
     const sealed = seal(attrs, masterKey, "knot_attributes");
-    await request("POST", `/knot/${knot.id}/attr`, { data: sealed.data, data_iv: sealed.iv }, token);
+    await request(
+      "POST",
+      `/knot/${knot.id}/attr`,
+      { data: sealed.data, data_iv: sealed.iv },
+      token,
+    );
   }
 }
 

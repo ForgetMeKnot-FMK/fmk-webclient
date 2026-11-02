@@ -457,3 +457,38 @@ test("98. an edit in Rich keeps the other blocks as written", async ({ page, api
   // The editor would write "- star" and "**Bold**": only the edited block takes its form
   expect(md).toBe("* star\n* list\n\n__Bold__ text\n\nEdit me!");
 });
+
+test.describe("155. touch", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 860 } });
+
+  test("155. tapping a collapsible section's arrow opens and closes it, without the keyboard (no focus)", async ({ page }) => {
+    await page.goto("/editor");
+    await page.getByRole("tab", { name: "Plain" }).tap();
+    await page.locator(".cm-content").tap();
+    await page.keyboard.insertText(
+      "Fold test\n\n:::details\n\n:::detailsSummary\n\nWatch\n\n:::\n\n:::detailsContent\n\nHidden inside\n\n:::\n\n:::",
+    );
+    await page.getByRole("tab", { name: "Rich" }).tap();
+    const arrow = page.locator(".ProseMirror [data-type=details] > button");
+    const inside = page.locator(".ProseMirror [data-type=detailsContent]");
+    await expect(inside).toBeHidden();
+    // A finger-sized target (it was the arrow's 7 px), level with the summary's line
+    const box = (await arrow.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(28);
+    expect(box.height).toBeGreaterThanOrEqual(28);
+    // Nothing has the focus (as after opening a knot on a phone)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const editorFocused = () => page.evaluate(() => !!document.activeElement?.closest(".ProseMirror"));
+
+    await arrow.tap();
+    await expect(inside).toBeVisible();
+    await expect(inside).toContainText("Hidden inside");
+    await page.waitForTimeout(200); // Tiptap focused a moment later, when it did
+    expect(await editorFocused()).toBe(false);
+
+    await arrow.tap();
+    await expect(inside).toBeHidden();
+    await page.waitForTimeout(200);
+    expect(await editorFocused()).toBe(false);
+  });
+});

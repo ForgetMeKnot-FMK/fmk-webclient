@@ -19,11 +19,14 @@ const KNOTS: { md: string; pinned?: boolean; color?: string }[] = [
 
 A note here is a **knot**. Only you can read your knots: they are encrypted on this device before they are saved.
 
-- Pin, color, sort and tie ribbons on knots from each card, or hold a card to select several.
+- Drop a knot in a **basket** to keep it with its kind. You can put one basket in another, and nest them as you like: \`Life / Food / Recipes\`. A knot without a basket stays _unsorted_.
+- **Ribbons** can be used to group knots by context. Think of them like _labels_.
+- **Stitches** are like tags you can attach to knots. They're less rigid than ribbons, and useful for searching, like \`#${TAG}\`.
+- Pin and color knots from each card, or hold a card to select several.
 - Write in **Rich** mode, or in **Plain** Markdown. Both edit the same text.
 - Changes save by themselves, also offline.
 
-These examples are in the "${CATEGORY}" basket. Delete them whenever you like.`,
+This knot sits in the "${CATEGORY}" basket, with the "${LABEL.name}" ribbon and a #${TAG} stitch. Delete the examples whenever you like.`,
   },
   {
     md: `# Formatting

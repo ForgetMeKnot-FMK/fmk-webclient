@@ -1,8 +1,11 @@
 import * as Comlink from "comlink";
 import sodium from "libsodium-wrappers-sumo";
 
-// Runs Argon2 (libsodium's crypto_pwhash) off the page, so the page doesn't freeze while it
-// works. Called through Comlink from kdf.ts
+/**
+ * Runs Argon2 (libsodium's crypto_pwhash) off the page.
+ * This is done so that the page doesn't freeze while it works.
+ * Called through Comlink from kdf.ts
+ */
 const kdf = {
   /**
    * Derives a key from a password with Argon2.
@@ -22,7 +25,7 @@ const kdf = {
     ops: number,
     mem: number,
     alg: number,
-  ) {
+  ): Promise<Uint8Array> {
     await sodium.ready;
     const key = sodium.crypto_pwhash(length, password, salt, ops, mem, alg);
     return Comlink.transfer(key, [key.buffer]);

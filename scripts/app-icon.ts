@@ -7,7 +7,7 @@ import { appIconShape } from "../src/lib/appIcon";
  * instead, see AppIcon.vue). It is the browser tab's icon, and the source of the other icons
  * (`bun run icons` also runs @vite-pwa/assets-generator, see pwa-assets.config.ts).
  *
- * Example: `bun run icons` (this script, then the generator).
+ * Example: `bun run icons` (runs this script first, then runs the generator).
  */
 
 const BACKGROUND = "#171717"; // as in pwa-assets.config.ts
@@ -22,7 +22,10 @@ const stroke = (pts: string, color: string, w: number, cap: string) =>
 const strands = [
   stroke(path, ROPE, rope, "round"),
   stroke(path, BACKGROUND, rope / 2, "round"),
-  ...overs.flatMap((o) => [stroke(o.outline, ROPE, rope, "butt"), stroke(o.fill, BACKGROUND, rope / 2, "round")]),
+  ...overs.flatMap((o) => [
+    stroke(o.outline, ROPE, rope, "butt"),
+    stroke(o.fill, BACKGROUND, rope / 2, "round"),
+  ]),
 ].join("");
 
 const { x, y, size, radius } = square;

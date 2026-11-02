@@ -51,6 +51,10 @@ playwright-report/
 /docs/iterations
 
 .env
-/docs/SWP.pdf
+# some whitepaper PDFs used during the planning phase of the project
+# irrelevant now, but keeping it here, just in case
+/docs/*.pdf
 # HTTPS certificate and key for the dev server (see DEV_HTTPS_URL)
 /certs
+# Local files (personal notes, some temp logs, exports, etc.)
+/.ignore

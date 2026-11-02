@@ -1,6 +1,12 @@
-// Theme-aware note colors: DaisyUI semantic colors, so they adapt to every theme.
-// Class names are written out in full so Tailwind can find them.
-// Cards: a light tint of the color, and its full color as the outline (clear in every theme)
+/**
+ * Theme-aware note colors
+ *
+ * Note: These are DaisyUI semantic colors
+ *
+ * Class names are explicit, so Tailwind can use them.
+ * Cards are a light tint of the color, and its full color as the outline.
+ *
+ */
 const KNOT_COLORS = [
   { name: "primary", swatch: "bg-primary", card: "bg-primary/15 border-primary" },
   { name: "secondary", swatch: "bg-secondary", card: "bg-secondary/15 border-secondary" },
@@ -11,7 +17,7 @@ const KNOT_COLORS = [
   { name: "error", swatch: "bg-error", card: "bg-error/15 border-error" },
 ] as const;
 
-// `fallback`: the classes for a knot without a color
+// `fallback`: the classes applied for colorless knot cards
 const cardColorClass = (color: string | null | undefined, fallback = "bg-base-100") =>
   KNOT_COLORS.find((c) => c.name === color)?.card ?? fallback;
 

@@ -3,28 +3,23 @@ import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { existsSync, readFileSync } from "node:fs";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, PluginOption } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import vueDevTools from "vite-plugin-vue-devtools";
 import { writeIconBundle } from "./scripts/icon-bundle.ts";
 
 /**
- * The Content Security Policy: where the app may load scripts, styles, data and frames from.
+ * The Content Security Policy
  *
- * Enforced (`Content-Security-Policy`) by the dev server and `vite preview`: the browser blocks
- * what it doesn't allow. A host serving the build must send the same header (`frame-ancestors`
- * only works as a header, not in a `<meta>` tag).
+ * Example:
+ * if VITE_API_BASE_URL="http://<host>:8000",
+ * then `connect-src` allows "http://<host>:8000"
  *
- * In development, Vue DevTools tries to put a small inline script into each iframe (a YouTube
- * embed): it is blocked, which only stops DevTools from looking for Vue apps in iframes.
- *
- * Example: with VITE_API_BASE_URL="http://host:8000", `connect-src` allows "http://host:8000".
- *
- * @param {string} apiBaseUrl VITE_API_BASE_URL: the API's origin is allowed for requests
- * @param {boolean} dev The dev server: also allows its hot reload connection
- * @returns {string} The policy
+ * @param {string} apiBaseUrl VITE_API_BASE_URL: the API's origin
+ * @param {boolean} dev set to true for local dev builds (should work with hot-reloads)
+ * @returns {string} The [security policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP#fetch_directives)
  */
-function contentSecurityPolicy(apiBaseUrl: string, dev: boolean) {
+function contentSecurityPolicy(apiBaseUrl: string, dev: boolean): string {
   const api = apiBaseUrl ? new URL(apiBaseUrl).origin : "";
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
@@ -32,14 +27,15 @@ function contentSecurityPolicy(apiBaseUrl: string, dev: boolean) {
     "script-src": ["'self'", "'wasm-unsafe-eval'"],
     // Vue, Tiptap and the masonry set style attributes
     "style-src": ["'self'", "'unsafe-inline'"],
-    // Images in knots can come from any HTTPS address; data: for small inline ones
+    // Images in knots can come from any HTTPS address.
+    // data: for inline ones
     "img-src": ["'self'", "data:", "blob:", "https:"],
     "font-src": ["'self'", "data:"],
-    // The API (icons are bundled: see scripts/icon-bundle.ts)
+    // API
     "connect-src": ["'self'", api, ...(dev ? ["ws:", "wss:"] : [])].filter(Boolean),
     // YouTube embeds (the extension uses youtube-nocookie.com)
     "frame-src": ["https://www.youtube-nocookie.com"],
-    // The Argon2 worker
+    // Argon2 worker
     "worker-src": ["'self'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
@@ -52,24 +48,24 @@ function contentSecurityPolicy(apiBaseUrl: string, dev: boolean) {
 }
 
 /**
- * The installable app (see docs/plans/pwa.md): the manifest and the service worker
- * (`src/sw.ts`), with vite-plugin-pwa. The plugin adds the list of the built files to the
- * service worker, which caches them. Off in the dev server (it would cache files Vite changes
- * on every edit): it is built and tried with `vite preview`.
+ * The manifest and the service worker (`src/sw.ts`), using vite-plugin-pwa.
+ * The plugin adds the list of the built files to the
  *
- * The app registers the service worker itself (`UpdatePrompt.vue`): the plugin's own
- * registration is an inline script, which the CSP blocks.
+ * For dev: Use `vite preview`
  *
- * @returns {import("vite").PluginOption} The plugin
+ * The app registers the service worker itself (`UpdatePrompt.vue`):
+ * the plugin's own registration is an inline script, which the CSP would block.
+ *
+ * @returns {PluginOption} The plugin
  */
-function pwa() {
+function pwa(): PluginOption {
   return VitePWA({
     strategies: "injectManifest",
     srcDir: "src",
     filename: "sw.ts",
     registerType: "prompt",
     injectRegister: false,
-    // Cached at install: the app, its fonts and its icons
+    // Cache at install: app + fonts + icons
     injectManifest: { globPatterns: ["**/*.{js,css,html,woff2,ico,png,svg}"] },
     devOptions: { enabled: false },
     manifest: {
@@ -86,7 +82,12 @@ function pwa() {
         { src: "pwa-64x64.png", sizes: "64x64", type: "image/png" },
         { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
         { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },
-        { src: "maskable-icon-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        {
+          src: "maskable-icon-512x512.png",
+          sizes: "512x512",
+          type: "image/png",
+          purpose: "maskable",
+        },
       ],
       // The share menu (Android, once installed): src/sw.ts answers POST /share
       share_target: {
@@ -104,24 +105,23 @@ function pwa() {
   });
 }
 
-// The HTTPS certificate and key (see DEV_HTTPS_URL below): git-ignored
+// The HTTPS certificate and key (see DEV_HTTPS_URL below)
 const CERT = "certs/dev.crt";
 const KEY = "certs/dev.key";
 
 // https://vite.dev/config/
 export default defineConfig(({ command, mode }) => {
-  // The icons the app uses, bundled (no runtime fetch): rewritten when they change
   const src = fileURLToPath(new URL("./src", import.meta.url));
   writeIconBundle(src, `${src}/assets/icons.json`);
-
-  // Every variable of .env, also the ones without the VITE_ prefix (those stay out of the app)
   const env = loadEnv(mode, process.cwd(), "");
   const api = env.VITE_API_BASE_URL ?? "";
   const csp = (dev: boolean) => ({ "Content-Security-Policy": contentSecurityPolicy(api, dev) });
 
-  // HTTPS for the dev server and `vite preview`, at DEV_HTTPS_URL (e.g.
-  // "https://my-pc.example.com"), with its certificate in certs/. Without either, they stay on
-  // plain HTTP
+  /**
+   * HTTPS for the dev server and `vite preview`, at DEV_HTTPS_URL (e.g.
+   * "https://my-pc.example.com"), with its certificate in certs/
+   * If they are not present, we fallback to HTTP
+   */
   const httpsHost = env.DEV_HTTPS_URL ? new URL(env.DEV_HTTPS_URL).hostname : null;
   const https =
     httpsHost && existsSync(CERT) && existsSync(KEY)
@@ -139,12 +139,12 @@ export default defineConfig(({ command, mode }) => {
       include: ["libsodium-wrappers-sumo"],
     },
     server: {
-      // Only DEV_HTTPS_URL's host, besides localhost (Vite always allows it)
+      // Only DEV_HTTPS_URL's host, besides localhost (which is allowed by Vite)
       allowedHosts: httpsHost ? [httpsHost] : [],
       headers: csp(command === "serve"),
       https,
     },
-    // `vite preview` serves the production build: the closest to how it will be hosted
+    // `vite preview` serves the production build
     preview: { headers: csp(false), https },
   };
 });

@@ -45,7 +45,7 @@ async function restore(id: string) {
     <KnotLoader class="text-base-content" />
   </div>
   <div v-if="error" role="alert" class="alert mb-4">{{ error }}</div>
-  <p v-if="!loading && !items.length" class="text-soft">The trash is empty. Every knot holds.</p>
+  <p v-if="!loading && !items.length" class="text-soft">The trash is empty. Nothing has been cut loose.</p>
   <div ref="area">
     <div :style="layout.boardStyle">
       <VirtualMasonry

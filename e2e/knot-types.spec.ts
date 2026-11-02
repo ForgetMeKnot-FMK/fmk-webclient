@@ -198,3 +198,56 @@ test("126. phones: the + button offers Text, Checklist and Image", async ({ page
   await expect(page).toHaveURL(/\/editor\?type=checklist$/);
   await expect(items(page)).toHaveCount(1);
 });
+
+test("152. Paste as knot makes a new knot of the clipboard: text, a link or an image", async ({ page, api, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/knots");
+  const copy = (text: string) => page.evaluate((t) => navigator.clipboard.writeText(t), text);
+  const pasteDesktop = async () => {
+    await page.locator("[data-new-knot-menu]").click();
+    await page.getByRole("button", { name: "Paste as knot" }).click();
+  };
+
+  // Text: the editor starts with it, and leaving saves it
+  await copy("Copied in another app\nwith a second line");
+  await pasteDesktop();
+  await expect(page).toHaveURL(/\/editor\?type=shared/);
+  await expect(editor(page)).toContainText("Copied in another app");
+  await page.getByTitle("Close").last().click();
+  await expect.poll(() => api.find("POST", "/knot").length).toBe(1);
+
+  // A link alone: kept as a link
+  await copy("https://example.com/dal");
+  await pasteDesktop();
+  await expect(editor(page).locator("a[href='https://example.com/dal']")).toBeVisible();
+  await page.getByTitle("Close").last().click();
+  await expect.poll(() => api.find("POST", "/knot").length).toBe(2);
+
+  // An image: added like a picked one (encrypted, uploaded)
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 40;
+    canvas.height = 30;
+    canvas.getContext("2d")!.fillRect(0, 0, 40, 30);
+    const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), "image/png"));
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  });
+  await pasteDesktop();
+  await expect(editor(page).locator("img[data-blob]")).toHaveAttribute("src", /^blob:/);
+  await page.getByTitle("Close").last().click();
+  await expect.poll(() => api.blobs.size).toBeGreaterThan(0);
+
+  // Nothing to paste: a toast, and no knot
+  await copy("   ");
+  await pasteDesktop();
+  await expect(page.locator("[data-toast]")).toContainText("Nothing to paste");
+  await expect(page).toHaveURL(/\/knots/);
+
+  // Phones: in the + button's menu
+  await page.setViewportSize({ width: 390, height: 760 });
+  await copy("From the phone");
+  await page.locator("[title='New knot']").click();
+  await page.getByRole("button", { name: "Paste" }).click();
+  await expect(editor(page)).toContainText("From the phone");
+});

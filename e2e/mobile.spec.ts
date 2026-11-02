@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { card, editor, expect, newKnot, test } from "./fixtures";
+import { seed } from "./seed";
 import { testImage } from "./test-images";
 
 // Nothing may stick out sideways: no page scroll, and every open menu fully on screen. Checked
@@ -231,3 +232,37 @@ for (const width of [320, 1280])
     await inCard(page, "table menu", page.locator("div.flex", { has: page.getByTitle("Add row below") }).last());
     expect(await scrolled()).toBe(0);
   });
+
+test.describe("154. touch", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 900 } });
+
+  test("154. a swipe over the + button's area (menu closed) scrolls the cards", async ({ page, api }) => {
+    const long = Array.from({ length: 14 }, (_, i) => `- line ${i}`).join("\n");
+    await seed(page, api, Array.from({ length: 12 }, (_, i) => ({ title: `Knot ${i}`, preview: i % 3 ? "short" : long })));
+    const cdp = await page.context().newCDPSession(page);
+    const scroller = page.locator(".drawer-content");
+    // Just above the + button: inside its (closed) menu's box
+    const plus = (await page.locator("[title='New knot']").boundingBox())!;
+    const x = plus.x + plus.width / 2;
+    const from = plus.y - 40;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from }] });
+    for (let i = 1; i <= 10; i++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from - 35 * i }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+
+    // The + button and its menu still take taps (once the list stops gliding: a tap while it
+    // glides only stops it, as on a phone)
+    await expect.poll(async () => {
+      const before = await scroller.evaluate((el) => el.scrollTop);
+      await page.waitForTimeout(200);
+      return (await scroller.evaluate((el) => el.scrollTop)) === before;
+    }).toBe(true);
+    await page.locator("[title='New knot']").tap();
+    await expect(page.locator("[title='New knot'], [title='Close menu']")).toHaveAttribute("aria-expanded", "true");
+    await page.getByRole("button", { name: "Checklist" }).tap();
+    await expect(page).toHaveURL(/\/editor\?type=checklist/);
+  });
+});

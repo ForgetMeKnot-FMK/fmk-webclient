@@ -9,7 +9,7 @@
 /* Softer text (bars, menus, captions, card details): the only muted text level, changed here.
    85% keeps a 4.5:1 contrast on base-100 in every DaisyUI theme (70% fails in 6 of them) */
 @utility text-soft {
-  @apply text-base-content/85;
+  @apply text-soft;
 }
 
 /* --- Typography: Libron (self-hosted) for all text; code stays monospace --- */
@@ -54,7 +54,12 @@
 }
 /* Libron's large x-height looks cramped at the usual tight heading line-heights (1.2-1.33).
    Unlayered: beats Tailwind's text-* line-heights; the editor rule matches `prose`'s specificity */
-h1, h2, h3, h4, h5, h6,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
 .card-title,
 .prose :is(h1, h2, h3, h4, h5, h6) {
   line-height: 1.35;
@@ -213,8 +218,10 @@ h1, h2, h3, h4, h5, h6,
 .knot-drop-slot > * {
   visibility: hidden;
 }
-/* The copy under the finger is taken as the drag starts, while a long press still has the card
-   selected: lifted, without the selection marks */
+/**
+ * The copy under the finger is taken as the drag starts
+ * Long presses should have the card lifted, but without the selection marks
+ */
 .knot-drag-float {
   box-shadow: 0 12px 32px -8px color-mix(in oklch, var(--color-base-content) 30%, transparent) !important;
 }
@@ -222,22 +229,28 @@ h1, h2, h3, h4, h5, h6,
   display: none;
 }
 
-/* --- Text contrast: themes' full text color is harsh on their background; text uses a softened
-   mix instead (85% text, 15% background, so it stays opaque and works in light and dark themes).
-   Colored buttons (primary, error, ...) keep their own contrast */
 body {
   --text: color-mix(in oklab, var(--color-base-content) 85%, var(--color-base-100));
   color: var(--text);
 }
-.btn:not(.btn-primary, .btn-secondary, .btn-accent, .btn-neutral, .btn-info, .btn-success, .btn-warning, .btn-error) {
+.btn:not(
+  .btn-primary,
+  .btn-secondary,
+  .btn-accent,
+  .btn-neutral,
+  .btn-info,
+  .btn-success,
+  .btn-warning,
+  .btn-error
+) {
   --btn-fg: var(--text);
 }
-/* Only the active tab: inactive ones keep DaisyUI's dimmer color */
+/* Only for the active tab, the inactive tabs fall back to DaisyUI's dimmer color */
 .tab.tab-active {
   color: var(--text);
 }
 
-/* Splitpanes default theme uses fixed light colors; follow DaisyUI instead */
+/* Splitpanes default theme uses fixed light colors, so we follow DaisyUI instead */
 body .default-theme.splitpanes .splitpanes__pane,
 body .default-theme.splitpanes .splitpanes__splitter {
   background-color: transparent;

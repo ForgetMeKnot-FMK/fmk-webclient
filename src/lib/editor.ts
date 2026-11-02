@@ -601,6 +601,54 @@ function foldLine(count: number, folded: boolean, toggle: () => void) {
 }
 
 /**
+ * Opening or closing a collapsible section leaves the focus where it is. Tiptap's own arrow
+ * focuses the editor after the toggle, which pops the on-screen keyboard up on phones: a reader
+ * who only wants to look inside gets a keyboard over the text.
+ *
+ * 1. A press on a section's arrow (`[data-type=details] > button`) is kept from the editor: no
+ *    focus, no cursor moved there (`mousedown`, which a tap sends too).
+ * 2. Its click is stopped before it reaches the arrow's own handler (it is caught on the way
+ *    down, on the editor), and the section is toggled as Tiptap does: its `is-open` class, the
+ *    arrow's label, and the event that shows or hides its content.
+ *
+ * Example: on a phone, tapping ▸ on a closed section shows its content; no keyboard opens.
+ */
+const QuietDetailsToggle = Extension.create({
+  name: "quietDetailsToggle",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view: (view) => {
+          const arrow = (e: Event) =>
+            (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-type=details] > button");
+          const onPress = (e: Event) => arrow(e) && e.preventDefault();
+          const onClick = (e: Event) => {
+            const button = arrow(e);
+            const details = button?.parentElement;
+            if (!button || !details) return;
+            e.stopPropagation();
+            e.preventDefault();
+            const open = details.classList.toggle("is-open");
+            button.setAttribute("aria-label", open ? "Collapse details content" : "Expand details content");
+            details
+              .querySelector(':scope > div > div[data-type="detailsContent"]')
+              ?.dispatchEvent(new Event("toggleDetailsContent"));
+          };
+          view.dom.addEventListener("mousedown", onPress, true);
+          view.dom.addEventListener("click", onClick, true);
+          return {
+            destroy: () => {
+              view.dom.removeEventListener("mousedown", onPress, true);
+              view.dom.removeEventListener("click", onClick, true);
+            },
+          };
+        },
+      }),
+    ];
+  },
+});
+
+/**
  * The rich editor's extensions. Each one saves itself as Markdown (`@tiptap/markdown`),
  * so whatever the editor shows survives a save. Features Markdown can't hold are left
  * out: table cells can't be merged or resized.
@@ -643,15 +691,25 @@ export function editorExtensions(checklist?: Partial<ChecklistOptions>): Extensi
     Checklist.configure(checklist ?? {}),
     Highlight,
     Mathematics,
-    // The toggle is an empty button: ▸ closed, ▾ open (Tiptap adds `is-open`)
+    // The toggle is an empty button: ▸ closed, ▾ open (Tiptap adds `is-open`). The arrow alone was
+    // 7 px wide, next to editable text, so taps on phones landed in the text (a cursor, and the
+    // keyboard). It is a button-sized target instead: 24 px wide with a mouse, 28 × 28 px on touch,
+    // pulled left so the text hardly moves
     Details.configure({
       HTMLAttributes: {
-        class:
-          "flex gap-2 rounded-box border border-base-300 px-3 py-1 [&>div]:flex-1 [&>button]:cursor-pointer [&>button]:self-start [&>button]:before:content-['▸'] [&.is-open>button]:before:content-['▾']",
+        class: [
+          "flex gap-2 rounded-box border border-base-300 px-3 py-1 [&>div]:flex-1",
+          "[&>button]:flex [&>button]:h-7 [&>button]:w-6 [&>button]:shrink-0 [&>button]:items-center [&>button]:justify-center",
+          "[&>button]:-ml-1 [&>button]:cursor-pointer [&>button]:self-start [&>button]:rounded-field [&>button]:hover:bg-base-content/10",
+          // Touch: as tall as the first line (28 px), so the arrow stays level
+          "pointer-coarse:gap-1 pointer-coarse:[&>button]:-ml-1.5 pointer-coarse:[&>button]:size-7",
+          "[&>button]:before:content-['▸'] [&.is-open>button]:before:content-['▾']",
+        ].join(" "),
       },
     }),
     DetailsSummary.configure({ HTMLAttributes: { class: "font-semibold list-none" } }),
     DetailsContent,
+    QuietDetailsToggle,
     // Pasting a YouTube link embeds it. No cookies; YouTube still sees which video is opened
     KnotYoutube.configure({ nocookie: true }),
     // Smart quotes, dashes and arrows

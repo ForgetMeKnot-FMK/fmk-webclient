@@ -2,8 +2,11 @@ import * as api from "./api";
 import * as colors from "./colors";
 import * as crypto from "./crypto";
 
-// Every helper is importable from its module (e.g. "@/lib/FMK/crypto"), and also available on
-// the FMK namespace (window.FMK in development)
+/**
+ * FMK Core Utils
+ *
+ * Note: These helpers can also be imported from their modules (e.g. `@/lib/FMK/crypto"`)
+ */
 const FMK = {
   b64enc: crypto.b64enc,
   b64enc_urlsafe: crypto.b64enc_urlsafe,
@@ -33,8 +36,11 @@ const FMK = {
   },
 };
 
-// For debugging and the e2e tests only: in production, page scripts can't reach the crypto
-// helpers through `window` (the app imports them)
+/**
+ * For debugging and the e2e tests only, we expose the FMK object
+ *
+ * Note: We should not rely on `window.FMK` in any (non-test) source code
+ */
 if (import.meta.env.DEV) {
   window.FMK = FMK;
   console.info("FMK initialized");

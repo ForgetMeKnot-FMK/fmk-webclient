@@ -11,17 +11,36 @@ import { useFullscreen, useTimeoutFn } from "@vueuse/core";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useOutboxStore } from "./stores/outbox";
-import { useUserAttributesStore } from "./stores/userAttributes";
 import { useSyncStore } from "./stores/sync";
+import { useUserAttributesStore } from "./stores/userAttributes";
 
 const homeRoute: string = "/home";
+
+/**
+ * ------------------------------------------------
+ * Pinia stores used:
+ * ------------------------------------------------
+ * + Session storage
+ * + Outbox (client -> server)
+ * + User Attributes
+ * + Sync (synced states with other clients)
+ * ------------------------------------------------
+ */
+
+/**
+ * ------------------------------------------------
+ * Non-pinia composables used:
+ * ------------------------------------------------
+ * + Fullscreen and timeout utils (from vueuse)
+ * + Router and route (from vue-router)
+ * ------------------------------------------------
+ */
 
 const session = useSessionStore();
 const router = useRouter();
 const outbox = useOutboxStore();
 const route = useRoute();
 
-// Recomputed on login/logout
 const links = computed(() =>
   session.isLoggedIn
     ? [
@@ -33,12 +52,11 @@ const links = computed(() =>
         { to: "/register", label: "Register" },
       ],
 );
-// Not offered where unsupported (e.g. Safari on iPhone)
+
+// Does not work across all devices! Unsupported on Safari on iPhone, for example
 const { isFullscreen, isSupported: canFullscreen, toggle: toggleFullscreen } = useFullscreen();
 
-// The logo is the app's icon (AppIcon, in the theme's colors), then "ForgetMeKnot" ("FMK" on phones, where the bar is
-// tight). With LOGO_FOLDS on, it would show that for a moment
-// when the app starts and after each login, then fold its lowercase letters away to "FMK"
+// From an older version: A feature where the logo folds into its initials (deprecated)
 const LOGO_FOLDS = false;
 const LOGO = ["F", "orget", "M", "e", "K", "not"];
 const logoShort = ref(false);
@@ -55,12 +73,13 @@ watch(
   (now, before) => now && !before && playLogoIntro(),
 );
 
-// Every page catches up with other tabs and devices when the tab gets focus (the sync store
-// listens for it), not only the ones that use the store themselves
+// Sync the current page with other clients and currently running instances
 useSyncStore();
 
-// Logged in: the user attributes kept on the device (the theme, labels...) apply at once, on any
-// page, before the first sync
+/**
+ * If logged in: the user attributes are applied on any page,
+ * BEFORE the first sync happens
+ */
 const userAttributes = useUserAttributesStore();
 watch(
   () => session.isLoggedIn,
@@ -68,12 +87,17 @@ watch(
   { immediate: true },
 );
 
-// Close the phone menu (a focus-based dropdown) after picking an entry
+// Phones only: Close the menu (dropdown) after picking an entry
 const closeMenu = () => (document.activeElement as HTMLElement | null)?.blur();
 
-// The server rejected the session (it expired, or a new login on this browser replaced it).
-// Unlike logout, the data stays: the same user logging in again picks up where they left off,
-// and changes that couldn't be sent go out then (see LoginView)
+/**
+ * If no explicit logout occurs, i.e. if the session expires or a new login happens,
+ * the data is kept on the browser, where if the same user has logged in, they can
+ * resume their session.
+ *
+ * The client must not delete the data unless they explicitly log out,
+ * or clear out the data manually.
+ */
 onUnauthorized((rejected) => {
   if (!session.expire(rejected)) return;
   // Before the first navigation is done, the router is still at its start ("/"): use the address
@@ -88,7 +112,7 @@ onUnauthorized((rejected) => {
   <div class="h-dvh flex flex-col">
     <div class="app-nav navbar bg-base-200 relative z-30 max-sm:min-h-18 max-sm:px-3">
       <div class="flex-1 flex items-center">
-        <!-- Below lg, the index's sidebar is an overlay drawer: this opens it (KnotIndexView) -->
+        <!-- Below lg, the index's sidebar turns into an overlay drawer -->
         <label
           v-if="route.path === '/knots'"
           for="knots-drawer"
@@ -98,13 +122,13 @@ onUnauthorized((rejected) => {
           <Icon icon="lucide:panel-left-open" />
         </label>
         <RouterLink :to="homeRoute" class="flex items-center gap-1 pl-2 max-[380px]:pl-1">
-          <!-- The app's icon (the favicon's knot), in the theme's colors -->
+          <!-- App icon (also the favicon), but painted with the theme's colors -->
           <AppIcon class="size-7 shrink-0" />
           <span
             class="logo text-2xl max-[380px]:text-lg sm:text-3xl px-2 max-[380px]:px-1"
             aria-label="ForgetMeKnot"
           >
-            <!-- Lowercase parts shrink to no width (clipped sideways only: descenders stay) -->
+            <!-- Deprecated, related to the logo folding block above -->
             <span
               v-for="(part, i) in LOGO"
               :key="i"
@@ -124,7 +148,7 @@ onUnauthorized((rejected) => {
         </RouterLink>
       </div>
       <div class="flex-none flex items-center gap-2">
-        <!-- Offline: changes wait on this device (stores/outbox.ts) -->
+        <!-- Offline badge (state from stores/outbox.ts) -->
         <span
           v-if="session.isLoggedIn && !outbox.online"
           class="badge badge-warning gap-1"
@@ -145,9 +169,14 @@ onUnauthorized((rejected) => {
             {{ l.label }}
           </RouterLink>
         </nav>
-        <!-- Phones, logged out: the links in a menu (logged in, they are in the avatar menu) -->
+        <!-- Phones only + guest: Menu links -->
         <div v-if="!session.isLoggedIn" class="dropdown dropdown-end sm:hidden">
-          <div tabindex="0" role="button" class="btn btn-ghost btn-sm btn-square text-soft" title="Menu">
+          <div
+            tabindex="0"
+            role="button"
+            class="btn btn-ghost btn-sm btn-square text-soft"
+            title="Menu"
+          >
             <Icon icon="lucide:menu" />
           </div>
           <ul
@@ -178,7 +207,7 @@ onUnauthorized((rejected) => {
       <RouterView />
     </main>
     <ToastHost />
-    <!-- The service worker, and the offer of a new version -->
+    <!-- Service worker + new version offering if available -->
     <UpdatePrompt />
   </div>
 </template>

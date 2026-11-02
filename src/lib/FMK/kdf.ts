@@ -3,14 +3,11 @@ import sodium from "libsodium-wrappers-sumo";
 import type { KdfWorker } from "./kdf.worker";
 
 /**
- * Argon2 (libsodium's crypto_pwhash) in a Web Worker, so the page keeps
- * responding during login and registration.
+ * Argon2 (libsodium's crypto_pwhash) in a Web Worker (page WILL hang if done on the main thread)
  *
- * 1. Start a worker for this call (Vite builds it as its own file, loaded only
- *    here).
- * 2. Run Argon2 there, and get the key back.
- * 3. Stop the worker: Argon2 makes it hold its memory (256 MiB with the
- *    settings accounts use), and it would keep that otherwise.
+ * 1. Start a worker for this call (Vite builds it as its own file, which is loaded only here).
+ * 2. Run Argon2 in that web worker, and get the key back here.
+ * 3. Stop the worker, otherwise Argon2 will hold its memory (approximately 256 MiB)
  *
  * Where workers can't run, it runs on the page, as before.
  *

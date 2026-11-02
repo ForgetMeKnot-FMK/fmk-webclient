@@ -52,6 +52,11 @@ const toasts = useToastsStore();
 // Shown at once, until it is saved (or for this page only, logged out)
 const picked = ref<string | null>(null);
 const current = computed(() => picked.value ?? userAttributes.data.theme ?? DEFAULT_THEME);
+// The page's `data-theme` follows it too, not only the menu's radio. With only the radio, the
+// built app's CSS let the default theme win over half the themes: its minifier merges DaisyUI's
+// "radio checked" and "data-theme" selectors into one `:is(...)`, so both weigh the same, and
+// the theme later in the file wins
+watch(current, (theme) => (document.documentElement.dataset.theme = theme), { immediate: true });
 // Logging in or out: the account's theme (or the default) takes over
 watch(
   () => session.isLoggedIn,
