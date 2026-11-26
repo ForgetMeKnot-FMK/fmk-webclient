@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { useKnotsStore } from "@/stores/knots";
 import { Icon } from "@iconify/vue/offline";
-import { ref } from "vue";
 import { useRegisterSW } from "virtual:pwa-register/vue";
+import { ref } from "vue";
 
-// Registers the service worker (src/sw.ts; production builds only), and offers a new version
-// when one is ready: it waits until Reload, which saves the open knot first. Without a click,
-// the new version starts the next time the app opens
-const CHECK_MS = 60 * 60 * 1000; // looks for a new version every hour (and at each start)
+
+/* Looks for a new webclient version each hour (and at each start) */
+const CHECK_MS = 60 * 60 * 1000;
 
 const { needRefresh, updateServiceWorker } = useRegisterSW({
   onRegisteredSW: (_url, registration) =>
@@ -16,10 +15,13 @@ const { needRefresh, updateServiceWorker } = useRegisterSW({
 
 const knots = useKnotsStore();
 const reloading = ref(false);
+
 async function reload() {
   reloading.value = true;
   await knots.saveOpen();
-  await updateServiceWorker(true); // the new version takes over, and the page reloads
+
+  /* The new version takes over, and the page reloads */
+  await updateServiceWorker(true);
 }
 </script>
 

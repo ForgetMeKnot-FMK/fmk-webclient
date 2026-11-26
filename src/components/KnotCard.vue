@@ -14,42 +14,49 @@ const props = defineProps<{
   card: KnotAttributesData & { id: string };
   draggable?: boolean;
   selected?: boolean;
-  selecting?: boolean; // selection mode: clicks toggle instead of opening
-  dropSlot?: boolean; // being dragged: shown as the empty slot where it will land
+
+  /* Whether we are in selection mode */
+  selecting?: boolean;
+
+  dropSlot?: boolean;
 }>();
 const emit = defineEmits<{ "update:meta": [meta: KnotMeta]; toggle: []; info: [] }>();
 
-// Prefetch + decrypt after 150ms of hover/focus, skipping quick fly-overs
+const PREFETCH_DURATION_MS = 150;
+
+/* Prefetch knots (+ decrypt) after `PREFETCH_DURATION_MS` of hover/focus */
 const knots = useKnotsStore();
 const active = computed(() => knots.activeId === props.card.id);
 const { start, stop } = useTimeoutFn(
-  () => knots.prefetch(props.card.id).catch(() => {}), // a failed prefetch just means fetching on open
-  150,
+  () =>
+    knots.prefetch(props.card.id).catch(() => {
+      /* prefetch failure, will need to fetch on open */
+    }),
+  PREFETCH_DURATION_MS,
   { immediate: false },
 );
 
-// Hold to select, like Keep; moving on from there drags instead (see KnotIndexView)
 const root = useTemplateRef<HTMLElement>("root");
 const { justLongPressed } = useLongPress(root, () => emit("toggle"));
 
-// Ctrl/Cmd+click, or any click while selecting, toggles selection instead of opening;
-// the click that ends a long press does neither
+/* Multi-select */
 function onClickCapture(e: MouseEvent) {
   const afterLongPress = justLongPressed();
   const toggle = e.ctrlKey || e.metaKey || props.selecting;
   if (!afterLongPress && !toggle) {
-    knots.activeId = props.card.id; // opening: this card morphs into the editor
+    /* ID of the card to morph into the editor */
+    knots.activeId = props.card.id;
     return;
   }
-  e.preventDefault(); // RouterLink ignores prevented clicks (also blocks Ctrl+click's new tab)
+  /* Note: RouterLink ignores prevented clicks (also blocks Ctrl+click's new tab) */
+  e.preventDefault();
   e.stopPropagation();
   if (!afterLongPress) emit("toggle");
 }
 
-// Right click opens the card's ⋮ menu (a focus-based dropdown). Mouse only: on touch, holding
-// selects. Skipped where the menu isn't shown (phones) or while selecting
+/* Right click menu (overrides browser ctx menu) */
 function openMenu(e: MouseEvent) {
-  const pointer = (e as Partial<PointerEvent>).pointerType; // missing in some browsers: a mouse
+  const pointer = (e as Partial<PointerEvent>).pointerType;
   if (pointer && pointer !== "mouse") return;
   const more = root.value?.querySelector<HTMLElement>("[title=More]");
   if (!more?.offsetParent || props.selecting) return;
@@ -79,14 +86,12 @@ function openMenu(e: MouseEvent) {
     @click.capture="onClickCapture"
     @contextmenu="openMenu"
   >
-    <!-- (Uncolored cards get a faint tint and a clear border, so they don't blend into the page) -->
     <span
       v-if="selected"
       class="knot-badge badge badge-primary badge-sm absolute -top-2 -left-2 z-1"
     >
       <Icon icon="lucide:check" />
     </span>
-    <!-- Condensed, like Keep: long previews, so cards differ in height (masonry) -->
     <RouterLink
       :to="`/editor/${card.id}`"
       class="card-body gap-2 p-6 sm:pb-2"
@@ -95,8 +100,6 @@ function openMenu(e: MouseEvent) {
     >
       <KnotCardBody :card="card" />
     </RouterLink>
-    <!-- Pin/color/more: on phones, none (select the card instead); with a mouse, shown on hover or focus.
-         The footer itself stays, with a faint tint (on top of the card's color), so it reads as one -->
     <div class="max-sm:hidden rounded-b-[inherit] bg-base-content/[0.025]">
       <div
         class="card-actions justify-end px-2 py-1 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100"

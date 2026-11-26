@@ -1,18 +1,37 @@
 import Dexie, { type EntityTable } from "dexie";
 
 /**
- * What another app shared to this one (the share menu, see docs/plans/pwa.md), waiting until
- * the user chooses what to do with it. The service worker keeps it here; the app reads it.
- * One share waits at a time: a new one replaces it. Logout deletes it.
+ **************************************************************************************************
+ **************************************** PWA Share Inbox *****************************************
+ **************************************************************************************************
  *
- * Plain values only (no Pinia, no DOM): the service worker imports this file too.
+ * When other apps share to FMK's PWA, the share will wait here until the user chooses the action
+ * to take with it. The share is kept here using a service worker, and the client will read it
+ * from here afterwards.
+ *
+ * This inbox has only one entry at a time, using the key "pending".
+ * Any subsequent writes to the inbox will replace the pending share.
+ * The shared inbox entries will also be deleted on logout.
+ *
+ * The values in this inbox are plain. This means there is no Pinia or DOM involved.
  */
 
-// The shared parts, as the sending app gave them (each may be empty)
+/**
+ * Represents a single share, contains parts of the share, such as the files (images),
+ * the text, etc.
+ *
+ * This is what comes from the other app. Can also be empty.
+ */
 export type Share = { title: string; text: string; url: string; files: File[] };
 
+/**
+ * IndexedDB row for a single share.
+ */
 type Row = Share & { key: "pending" };
 
+/**
+ * IndexedDB table for a single share.
+ */
 class ShareDb extends Dexie {
   shares!: EntityTable<Row, "key">;
   constructor() {
@@ -23,19 +42,22 @@ class ShareDb extends Dexie {
 const db = new ShareDb();
 
 /**
- * Keeps a share until the app takes it, replacing one that waits.
+ * Put the share in the inbox until the app starts processing it.
  *
- * @param {Share} share The shared parts
- * @returns {Promise<void>} Resolves once kept
+ * Note: It will replace any share that is still pending!
+ *
+ * @param {Share} share The share
+ * @returns {Promise<void>} Resolves once stored
  */
-export async function putShare(share: Share) {
+export async function putShare(share: Share): Promise<void> {
   await db.shares.put({ ...share, key: "pending" });
 }
 
 /**
- * The share that waits, without taking it.
+ * Checks the currently pending share. Read-only.
  *
- * @returns {Promise<Share | null>} The share, or null when none waits (or storage fails)
+ * @returns {Promise<Share | null>} The share, `null` when there is no share,
+ *                                  or if the storage cannot be accessed.
  */
 export async function peekShare(): Promise<Share | null> {
   try {
@@ -46,12 +68,15 @@ export async function peekShare(): Promise<Share | null> {
   }
 }
 
-// Forgets the share that waits (it was used, or the user logged out)
+/**
+ * Clears any pending share from the inbox. Needs to be done upon user logout.
+ */
 export async function clearShare() {
   try {
     await db.shares.clear();
   } catch {
     // Nothing kept, or storage is blocked
+    /* No pending shares, or the storage was blocked  */
   }
 }
 
@@ -60,11 +85,33 @@ export async function clearShare() {
  * link. The link is written in a clean form: `watch?v=<id>` (or `shorts/<id>`), without the
  * share's tracking part (`si=`); a start time (`t=90` or `t=90s`) is kept as `start`.
  *
- * Example: "https://youtu.be/aqz-KE-bpKQ?si=x&t=90" gives
+ * Creates a YouTube embed link for a knot, from a YouTube link (e.g. shared from an app).
+ *
+ * If the shared link is not valid (not a YT video), then this returns a `null`.
+ *
+ * Otherwise, we create a youtube link in the following form:
+ *
+ * `:::youtube {src="<CLEANED_YOUTUBE_LINK>" start="<START_FROM_TS_SECONDS>"} :::`
+ *
+ * Here:
+ *
+ * + `CLEANED_YOUTUBE_LINK` is the provided link in normalized form,
+ *    i.e. removed URL parameters except the video ID in the link.
+ *
+ * + `START_FROM_TS_SECONDS` is the value of the `t` parameter in the link, which is
+ *    the timestamp the video playback will start from (in seconds).
+ *  *
+ * Example case:
+ *
+ * "https://youtu.be/aqz-KE-bpKQ?si=x&t=90"
+ *
+ * will give us:
+ *
+ *
  * `:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" start="90"} :::`.
  *
- * @param {string} link A link, alone (no other text)
- * @returns {string | null} The embed's Markdown, or null when it isn't a YouTube video
+ * @param {string} link A link (must be a URL only with no extra text)
+ * @returns {string | null} The embed's markdown link, or `null` when it isn't a YouTube video
  */
 export function youtubeEmbed(link: string): string | null {
   let url: URL;
@@ -85,30 +132,40 @@ export function youtubeEmbed(link: string): string | null {
           : null;
   if (!id || !/^[\w-]+$/.test(id)) return null;
   const src =
-    path[0] === "shorts" ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`;
+    path[0] === "shorts"
+      ? `https://www.youtube.com/shorts/${id}`
+      : `https://www.youtube.com/watch?v=${id}`;
   const start = /^(\d+)s?$/.exec(url.searchParams.get("t") ?? "")?.[1];
   return `:::youtube {src="${src}"${start ? ` start="${start}"` : ""}} :::`;
 }
 
 /**
- * A share as the start of a knot's Markdown.
+ * Creates the initial knot Markdown from a share.
  *
- * 1. The title as the first line, plain (it is still the knot's title, see `titleOf`). A `#` it
- *    starts with is escaped, so it doesn't become a heading.
- * 2. The text as written, but a line that is only a YouTube link becomes an embed
- *    (`youtubeEmbed`), as a block of its own.
- * 3. The link, unless the text has it already (many apps put it in both): an embed for YouTube,
- *    else written as a link.
+ * Steps:
+ * 1. The title from the share is used as the first line in the knot, and the knot's title
+ *    is generated using `titleOf`.
+ * 2. Then the full text in the share is used as the rest of the text of the knot.
+ * 3. If the shared text is a single YouTube link, it becomes an embed link (see `youtubeEmbed`).
+ * 4. If the shared text is a single non-YT link, it is added as a regular markdown link, unless
+ *    it was added already from the title (some apps will include the link in both the text and
+ *    the title, so we need to add it only once).
  *
- * Images are not here: they go through the image path (encrypted, uploaded).
+ * Note: We do not add images through here. That will need to go through the image path, i.e.
+ * encryption and upload (see `lib/knotImages.ts`).
  *
- * Example: { title: "Big Buck Bunny", text: "https://youtu.be/aqz-KE-bpKQ", url: "" } gives
- * "Big Buck Bunny" and then the video's embed.
+ * Example:
+ *
+ * Share { title: "Big Buck Bunny", text: "https://youtu.be/aqz-KE-bpKQ", url: "" }
+ *
+ * will give us:
+ *
+ * A knot titled "Big Buck Bunny" and then the video's embed link.
  *
  * @param {Share} share The shared parts
  * @returns {string} The Markdown ("" when only images were shared)
  */
-export function shareMarkdown(share: Share) {
+export function shareMarkdown(share: Share): string {
   const title = share.title.trim().replace(/^#/, "\\#");
   const text = share.text
     .trim()

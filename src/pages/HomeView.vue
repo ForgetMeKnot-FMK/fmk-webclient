@@ -3,7 +3,6 @@ import KnotLoader from "@/components/KnotLoader.vue";
 import { useSessionStore } from "@/stores/session";
 import { Icon } from "@iconify/vue/offline";
 
-// The front page: what the app is, in a few lines, and the way in (or back to the knots)
 const session = useSessionStore();
 
 const points = [

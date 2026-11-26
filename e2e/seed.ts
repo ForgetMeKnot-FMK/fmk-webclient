@@ -4,7 +4,7 @@ import type { MockApi } from "./mock-api";
 
 export type Attrs = { title: string; color?: string; tags?: string[]; labels?: string[]; category?: string | null; preview?: string };
 
-// The user's labels and categories, as another device would have saved them
+/* The user's labels and categories, as another device would have saved them */
 export const REGISTRY = {
   knots: {
     labels: {
@@ -21,7 +21,7 @@ export const REGISTRY = {
   },
 };
 
-// Knots made through the editor, then given tags, labels and categories directly in the mock
+/* Knots made through the editor, then given tags, labels and categories directly in the mock */
 export async function seed(page: Page, api: MockApi, knots: Attrs[]) {
   for (const k of knots) await newKnot(page, api, `${k.title}\nbody of ${k.title}`);
   api.masterKey = await clientMasterKey(page);

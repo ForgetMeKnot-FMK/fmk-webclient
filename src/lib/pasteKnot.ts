@@ -1,22 +1,19 @@
 import { shareMarkdown, type Share } from "@/lib/shareInbox";
 
-// A clipboard the app can't read (permission refused, nothing in it); its message is for the user
+/**
+ * Pasting from the clipboard can fail if the clipboard cannot be read
+ * (nothing in the clipboard, permission issues, etc.).
+ *
+ * This is used to report the error back to the user.
+ */
 export class PasteError extends Error {}
 
 /**
- * Reads the clipboard for a new knot ("Paste as knot" in the new-knot menus): for browsers
- * without the share menu (Firefox on Android), copy in any app, then paste here. Must be called
- * from a click (browsers only let a page read the clipboard then).
+ * Reads from the clipboard to create a fresh knot.
  *
- * 1. Read every item (`clipboard.read`): images become files, text is kept. Where a browser
- *    can't read items, read the text only (`clipboard.readText`).
- * 2. A text that is only a link becomes the link (written `<https://…>`); other text stays as
- *    written.
- * 3. Give the new knot's Markdown (`shareMarkdown`) and its images, as a share would.
+ * This is for the "Paste as knot" in the knot creation menus.
  *
- * Example: "https://example.com/dal" copied gives the Markdown "<https://example.com/dal>".
- *
- * @returns {Promise<{ markdown: string, files: File[] }>} The new knot's start
+ * @returns {Promise<{ markdown: string, files: File[] }>} The fresh knot's initial data
  * @throws {PasteError} When the clipboard can't be read, or has nothing to paste
  */
 export async function readClipboardKnot(): Promise<{ markdown: string; files: File[] }> {
@@ -40,6 +37,8 @@ export async function readClipboardKnot(): Promise<{ markdown: string; files: Fi
   const link = /^https?:\/\/\S+$/.test(trimmed);
   const share: Share = { title: "", text: link ? "" : text, url: link ? trimmed : "", files };
   const markdown = shareMarkdown(share);
-  if (!markdown && !files.length) throw new PasteError("Nothing to paste: the clipboard is empty.");
+  if (!markdown && !files.length) {
+    throw new PasteError("Nothing to paste, clipboard empty.");
+  }
   return { markdown, files };
 }

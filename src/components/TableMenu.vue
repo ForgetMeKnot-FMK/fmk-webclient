@@ -8,14 +8,21 @@ import { bubbleMenuOptions } from "@/lib/editor";
 const props = defineProps<{ editor: Editor | null | undefined }>();
 
 type Action = { icon: string; title: string; cmd: (c: ChainedCommands) => ChainedCommands };
-// Merging and resizing are left out: Markdown tables can't keep them (see lib/editor.ts).
-// Tabler's row and column icons show where the change happens (a + or x at that spot)
+
 const groups: Action[][] = [
   [
     { icon: "tabler:row-insert-top", title: "Add row above", cmd: (c) => c.addRowBefore() },
     { icon: "tabler:row-insert-bottom", title: "Add row below", cmd: (c) => c.addRowAfter() },
-    { icon: "tabler:column-insert-left", title: "Add column left", cmd: (c) => c.addColumnBefore() },
-    { icon: "tabler:column-insert-right", title: "Add column right", cmd: (c) => c.addColumnAfter() },
+    {
+      icon: "tabler:column-insert-left",
+      title: "Add column left",
+      cmd: (c) => c.addColumnBefore(),
+    },
+    {
+      icon: "tabler:column-insert-right",
+      title: "Add column right",
+      cmd: (c) => c.addColumnAfter(),
+    },
   ],
   [
     { icon: "tabler:row-remove", title: "Delete row", cmd: (c) => c.deleteRow() },
@@ -27,10 +34,12 @@ const groups: Action[][] = [
 const run = (a: Action) => props.editor && a.cmd(props.editor.chain().focus()).run();
 
 /**
- * The table the cursor is in, so the menu sits above the table instead of
- * covering the cell being edited.
+ * Gets the table the cursor is currently in.
  *
- * @returns {{ getBoundingClientRect: () => DOMRect } | null} The table's box, or null outside a table
+ * Needed to render the table format menu above the table instead of the cell the cursor is on.
+ *
+ * @returns {{ getBoundingClientRect: () => DOMRect } | null} The table element,
+ *                                                            or `null` if cursor is elsewhere.
  */
 function tableAnchor() {
   const e = props.editor;
@@ -42,7 +51,6 @@ function tableAnchor() {
 </script>
 
 <template>
-  <!-- Shown while the cursor is in a table (not on text selection) -->
   <BubbleMenu
     v-if="editor"
     :editor="editor"

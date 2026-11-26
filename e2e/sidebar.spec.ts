@@ -4,7 +4,8 @@ import { seed } from "./seed";
 
 const titles = (page: Page) => page.locator(".card .card-title").allInnerTexts();
 const sidebar = (page: Page) => page.locator("nav[aria-label=Filters]");
-// The breadcrumbs on screen (the header's on desktop, the one above the cards on phones)
+
+/* The breadcrumbs on screen (the header's on desktop, the one above the cards on phones) */
 const crumbs = (page: Page) => page.locator("nav[aria-label=Breadcrumbs]:visible li").allInnerTexts();
 
 const KNOTS = [
@@ -20,21 +21,24 @@ test("49. sidebar: the category tree, labels, tags and Uncategorized filter the 
   const nav = sidebar(page);
   const expectTitles = async (want: string[]) => expect.poll(async () => (await titles(page)).sort()).toEqual(want.sort());
 
-  // Collapsed to icons at first; the toggle expands it
+  /* Collapsed to icons at first; the toggle expands it */
   await expect(nav.getByText("Baskets")).toBeHidden();
   await nav.getByTitle("Toggle sidebar").click();
   await expect(nav.getByText("Baskets")).toBeVisible();
 
-  // A parent category includes its subcategories
+  /* A parent category includes its subcategories */
   await nav.getByRole("link", { name: "Life" }).click();
   await expect(page).toHaveURL(/\?category=c1$/);
   await expectTitles(["Lunch", "Dal"]);
   await nav.getByRole("link", { name: "Food" }).click();
   await expectTitles(["Dal"]);
   await expect.poll(() => crumbs(page)).toEqual(["All knots", "Life", "Food"]);
-  await page.waitForTimeout(500); // the drawer slides
+
+  /* The drawer slides */
+  await page.waitForTimeout(500);
   await page.screenshot({ path: "test-results/crumbs-category.png", clip: { x: 0, y: 60, width: 1280, height: 120 } });
-  // A crumb goes back up the tree
+
+  /* A crumb goes back up the tree */
   await page.locator("nav[aria-label=Breadcrumbs]").getByRole("link", { name: "Life" }).click();
   await expectTitles(["Lunch", "Dal"]);
   await nav.getByRole("link", { name: "Food" }).click();
@@ -46,18 +50,20 @@ test("49. sidebar: the category tree, labels, tags and Uncategorized filter the 
   await nav.getByRole("link", { name: "recipe" }).click();
   await expectTitles(["Dal"]);
 
-  // The arrow folds a branch without changing the filter
+  /* The arrow folds a branch without changing the filter */
   await nav.locator("summary", { hasText: "Life" }).click({ position: { x: 200, y: 10 } });
   await expect(nav.getByRole("link", { name: "Food" })).toBeHidden();
   await expect(page).toHaveURL(/\?tag=recipe$/);
 
-  // Reload keeps the filter; All knots clears it
+  /* Reload keeps the filter; All knots clears it */
   await page.reload();
   await expectTitles(["Dal"]);
   await page.getByTitle("Toggle sidebar").click();
   await sidebar(page).getByRole("link", { name: "All knots" }).click();
   await expectTitles(["Lunch", "Dal", "Piranesi", "Loose"]);
-  await page.waitForTimeout(500); // the drawer slides
+
+  /* The drawer slides */
+  await page.waitForTimeout(500);
   await page.screenshot({ path: "test-results/sidebar-desktop.png" });
 });
 
@@ -73,7 +79,9 @@ test("50. trash: deleted knots are listed there and can be restored", async ({ p
   const item = page.locator("[data-trash-item]", { hasText: "Dal" });
   await expect(item).toBeVisible();
   await expect.poll(() => crumbs(page)).toEqual(["All knots", "Trash"]);
-  await page.waitForTimeout(500); // the drawer slides
+
+  /* The drawer slides */
+  await page.waitForTimeout(500);
   await page.screenshot({ path: "test-results/sidebar-trash.png" });
   await item.getByRole("button", { name: "Restore" }).click();
   await expect(item).toHaveCount(0);
@@ -91,7 +99,9 @@ test("51. phones: the app bar button opens the sidebar; picking a filter closes 
   await expect(nav).toBeHidden();
   await page.locator(".app-nav").getByTitle("Filters").click();
   await expect(nav.getByRole("link", { name: "Reading" })).toBeVisible();
-  await page.waitForTimeout(500); // the drawer slides
+
+  /* The drawer slides */
+  await page.waitForTimeout(500);
   await page.screenshot({ path: "test-results/sidebar-phone.png" });
   await nav.getByRole("link", { name: "Reading" }).click();
   await expect(nav).toBeHidden();
@@ -102,7 +112,8 @@ test("51. phones: the app bar button opens the sidebar; picking a filter closes 
 
 test("87. expanding the sidebar (fewer columns) keeps every card's height: no overlaps", async ({ page, api }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
-  // Cards of different heights, most taller than the 160px a card gets before it is measured
+
+  /* Cards of different heights, most taller than a card's 160px before it is measured */
   const knots = Array.from({ length: 8 }, (_, i) => ({
     title: `Card ${i + 1}`,
     preview: Array.from({ length: 3 + i * 2 }, (_, l) => `- line ${l + 1}`).join("\n"),
@@ -115,7 +126,8 @@ test("87. expanding the sidebar (fewer columns) keeps every card's height: no ov
         return { x: Math.round(r.left), top: r.top, bottom: r.bottom };
       }),
     );
-  // Within each column, every card starts below the one above it
+
+  /* Within each column, every card starts below the one above it */
   const overlaps = async () => {
     const byColumn = new Map<number, { top: number; bottom: number }[]>();
     for (const b of await boxes()) byColumn.set(b.x, [...(byColumn.get(b.x) ?? []), b]);
@@ -128,11 +140,16 @@ test("87. expanding the sidebar (fewer columns) keeps every card's height: no ov
   const before = await columns();
   expect(await overlaps()).toBe(0);
   await sidebar(page).getByTitle("Toggle sidebar").click();
-  await expect.poll(columns).toBeLessThan(before); // the sidebar takes a column's room
-  await page.waitForTimeout(400); // the cards glide to their new columns
+
+  /* The sidebar takes a column's room */
+  await expect.poll(columns).toBeLessThan(before);
+
+  /* The cards glide to their new columns */
+  await page.waitForTimeout(400);
   expect(await overlaps()).toBe(0);
 
-  await sidebar(page).getByTitle("Toggle sidebar").click(); // and back
+  /* And back */
+  await sidebar(page).getByTitle("Toggle sidebar").click();
   await expect.poll(columns).toBe(before);
   await page.waitForTimeout(400);
   expect(await overlaps()).toBe(0);
@@ -141,22 +158,25 @@ test("87. expanding the sidebar (fewer columns) keeps every card's height: no ov
 test("100. archive: knots leave the index, keep their category, and the search can bring them back", async ({ page, api }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await seed(page, api, KNOTS);
-  // Archive "Dal" from its menu
+
+  /* Archive "Dal" from its menu */
   const dal = page.locator(".card", { hasText: "Dal" }).first();
   await dal.hover();
   await dal.getByTitle("More").click();
   await dal.getByRole("button", { name: "Archive" }).click();
   await expect.poll(async () => (await titles(page)).sort()).toEqual(["Loose", "Lunch", "Piranesi"]);
 
-  // The archive view: only archived knots, with their category
+  /* The archive view: only archived knots, with their category */
   await sidebar(page).locator("a[data-tip=Archive]").click();
   await expect(page).toHaveURL(/\?archive=1$/);
   expect(await crumbs(page)).toEqual(["All knots", "Archive"]);
   await expect.poll(() => titles(page)).toEqual(["Dal"]);
   await expect(page.locator(".card [data-category]")).toHaveText("Life / Food");
-  await expect(page.locator(".card [data-archived]")).toHaveCount(0); // every card here is archived
 
-  // Elsewhere, the search can include archived knots, or show only them
+  /* Every card here is archived */
+  await expect(page.locator(".card [data-archived]")).toHaveCount(0);
+
+  /* Elsewhere, the search can include archived knots, or show only them */
   await sidebar(page).getByRole("link", { name: "All knots" }).click();
   await page.getByTitle(/Search in a basket/).filter({ visible: true }).click();
   const archive = page.getByLabel("Archive", { exact: true }).filter({ visible: true });
@@ -166,10 +186,12 @@ test("100. archive: knots leave the index, keep their category, and the search c
   await archive.selectOption("only");
   await expect.poll(() => titles(page)).toEqual(["Dal"]);
 
-  // Unarchive from the selection bar
+  /* Unarchive from the selection bar */
   await longPress(page, page.locator(".card", { hasText: "Dal" }).first());
   await page.getByTitle("Unarchive").click();
-  await page.getByTitle(/Search in a basket/).filter({ visible: true }).click(); // the header is back
+
+  /* The header is back */
+  await page.getByTitle(/Search in a basket/).filter({ visible: true }).click();
   await archive.selectOption("exclude");
   await expect.poll(async () => (await titles(page)).length).toBe(4);
 });

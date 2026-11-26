@@ -2,17 +2,30 @@ import type { Knot } from "@/types/globals";
 import Dexie, { type EntityTable } from "dexie";
 
 /**
- * Knots this device has opened, prefetched or saved, kept in IndexedDB as the server has them
- * (still encrypted), so a knot opens offline after a restart. The index (lib/indexCache.ts)
- * has their cards; this has their contents.
+ **************************************************************************************************
+ ****************************************** Knot Cache ********************************************
+ **************************************************************************************************
  *
- * The total is capped (50 MB): the least recently used go first. A knot deleted on any device
- * is dropped at the next sync; logout clears everything. Every call ignores storage errors
- * (private windows, blocked storage): knots are then only fetched from the server.
+ * Knot contents are cached on-device, in IndexedDB. The cached knot is always in encrypted form,
+ * and the cached row's structure is the same as that of the row returned by the server.
+ * This makes it easier for us to work with the row received during either a cache hit or miss.
+ *
+ * The knot contents can be arbitrarily large, so we need to cap the maximum allowed space that
+ * the full knot cache can take. Currently, it's set to 50 MB (see `MAX_TOTAL`).
+ *
+ * The knot cache must be cleared on logout.
+ *
+ * Note: This is different from the index cache. It caches the knot's contents.
  */
 
+/**
+ * Represents a cached knot entry.
+ */
 type CachedKnot = { id: string; knot: Knot; size: number; usedAt: number };
 
+/**
+ * Maximum allowed size for the whole knot cache.
+ */
 const MAX_TOTAL = 50 * 1024 * 1024;
 
 class KnotCacheDb extends Dexie {
@@ -25,36 +38,59 @@ class KnotCacheDb extends Dexie {
 const db = new KnotCacheDb();
 
 /**
- * A kept knot (and notes that it was used now).
+ * Fetches a cached knot.
  *
- * @param {string} id The knot's id
- * @returns {Promise<Knot | null>} The knot as the server had it, or null when it isn't kept
+ * When a knot is accessed this way,
+ * its "last used" timestamp is updated with the current time.
+ *
+ * @param {string} id The knot's ID
+ * @returns {Promise<Knot | null>} The knot entry,
+ *          or null when it has not been cached.
+ *          If a knot is returned, it uses the same format used
+ *          by the server when it responds with a knot entry.
  */
 export async function getCachedKnot(id: string): Promise<Knot | null> {
   try {
-    const kept = await db.knots.get(id);
-    if (kept) await db.knots.update(id, { usedAt: Date.now() });
-    return kept?.knot ?? null;
+    const cached = await db.knots.get(id);
+    if (cached) await db.knots.update(id, { usedAt: Date.now() });
+    return cached?.knot ?? null;
   } catch {
     return null;
   }
 }
 
 /**
- * Keeps a knot, then drops the least recently used ones while the total is over the cap.
- * An older revision than the one kept is ignored (a late answer).
+ * Caches a knot, and then drops the least recently used entries in case the current
+ * knot cache size exceeds the maximum size cap.
  *
- * @param {Knot} knot The knot, as the server has it
- * @returns {Promise<void>} Resolves when done (storage errors are ignored)
+ * A revision that is older than the one that is cached is ignored.
+ * This implies that the server has provided us with a late response.
+ *
+ * Note: If the storage is blocked, the knot is not cached.
+ *
+ * @param {Knot} knot The knot returned by the server
+ * @returns {Promise<void>} Resolves when done
  */
-export async function putCachedKnot(knot: Knot) {
+export async function putCachedKnot(knot: Knot): Promise<void> {
   try {
     const kept = await db.knots.get(knot.id);
     if (kept && kept.knot.revision > knot.revision) return;
-    // A plain copy: the editor's knot is a Vue proxy (its `blob_ids` too), which IndexedDB can't
-    // store
+    /**
+     * The Knot as a JSON string.
+     *
+     * This MUST be the stringified form of a plain JS object,
+     * NOT the editor's knot.
+     *
+     * This is because the editor's knot is a Vue proxy.
+     * So we use a plain copy of the knot to write to IndexedDB.
+     */
     const json = JSON.stringify(knot);
-    await db.knots.put({ id: knot.id, knot: JSON.parse(json) as Knot, size: json.length, usedAt: Date.now() });
+    await db.knots.put({
+      id: knot.id,
+      knot: JSON.parse(json) as Knot,
+      size: json.length,
+      usedAt: Date.now(),
+    });
     let total = 0;
     await db.knots.each((k) => void (total += k.size));
     if (total <= MAX_TOTAL) return;
@@ -65,24 +101,35 @@ export async function putCachedKnot(knot: Knot) {
       total -= k.size;
     }
   } catch {
-    // Not kept: fetched from the server next time
+    /* Not cached, need to fetch from the server */
   }
 }
 
-// A knot that was deleted: its copy goes too
-export async function deleteCachedKnots(ids: string[]) {
+/**
+ * Deletes cached knots by their IDs.
+ *
+ * @param {string[]} ids The list of knot IDs to delete from the knot cache
+ * @returns {Promise<void>} Resolves when done
+ */
+export async function deleteCachedKnots(ids: string[]): Promise<void> {
   try {
     await db.knots.bulkDelete(ids);
   } catch {
-    // Nothing kept, or storage is blocked
+    /* Storage blocked, nothing to delete */
   }
 }
 
-// Logout: forget every kept knot
-export async function clearKnotCache() {
+/**
+ * Clears the knot cache.
+ *
+ * Needs to be called on logout.
+ *
+ * @returns {Promise<void>} Resolves when done
+ */
+export async function clearKnotCache(): Promise<void> {
   try {
     await db.knots.clear();
   } catch {
-    // Nothing kept, or storage is blocked
+    /* Storage blocked, nothing to clear */
   }
 }

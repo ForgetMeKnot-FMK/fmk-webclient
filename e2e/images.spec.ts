@@ -10,7 +10,7 @@ const shown = (page: Page) => editor(page).locator("img[data-blob]");
 const naturalWidth = (page: Page) =>
   shown(page).first().evaluate((i) => (i as HTMLImageElement).naturalWidth);
 
-// A new knot with a title line, then an image from the toolbar's picker
+/* A new knot with a title line, then an image from the toolbar's picker */
 async function knotWithImage(page: Page, title: string, file: string) {
   await page.goto("/editor");
   await editor(page).click();
@@ -19,37 +19,39 @@ async function knotWithImage(page: Page, title: string, file: string) {
   await expect(shown(page)).toHaveAttribute("src", /^blob:/);
 }
 
-// Saves now, and waits until the knot's write lists its images and its attributes are saved
+/* Saves now, then waits until the knot's images and attributes are saved */
 async function save(page: Page, api: MockApi, knot = "k1") {
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.knotBlobs.get(knot)?.length ?? 0).toBeGreaterThan(0);
   await expect.poll(() => api.attrs.has(knot)).toBe(true);
 }
 
-// The images the editor shows, by blob id, in order (a knot's cover is another blob: not here)
+/* The images the editor shows, by blob id, in order (not the cover) */
 const imageIds = (page: Page) =>
   shown(page).evaluateAll((l) => l.map((i) => (i as HTMLElement).dataset.blob!));
 
 test("110. an image is resized, encrypted, uploaded before the knot that uses it, and shown", async ({ page, api }) => {
   await knotWithImage(page, "Trip", "photo.jpg");
-  expect(await naturalWidth(page)).toBe(2048); // 3000 × 2000, resized
+
+  /* 3000 × 2000, resized */
+  expect(await naturalWidth(page)).toBe(2048);
   await save(page, api);
   const [id] = await imageIds(page);
   expect(api.knotBlobs.get("k1")).toContain(id);
 
-  // The server has only encrypted bytes; with the key they are a WebP
+  /* The server has only encrypted bytes. With the key, they are a WebP */
   expect(api.blobs.get(id!)!.data.includes("WEBP")).toBe(false);
   api.masterKey = await clientMasterKey(page);
   const plain = api.openBlob(id!);
   expect([plain.subarray(0, 4).toString(), plain.subarray(8, 12).toString()]).toEqual(["RIFF", "WEBP"]);
 
-  // The upload went first
+  /* The upload went first */
   const blobAt = api.calls.findIndex((c) => c.method === "PUT" && c.path === `/blob/${id}`);
   const knotAt = api.calls.findIndex((c) => /knot/.test(c.path) && (c.body?.blob_ids as string[] | undefined)?.includes(id!));
   expect(blobAt).toBeGreaterThanOrEqual(0);
   expect(blobAt).toBeLessThan(knotAt);
 
-  // The Markdown keeps a short link: the blob's id and the size, no key
+  /* The Markdown keeps a short link: the blob's id and the size, no key */
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await expect(cm(page)).toContainText(`fmk:img/${id}?w=2048&h=1365`);
 });
@@ -71,7 +73,7 @@ test("111. another device fetches the image and its key, and decrypts it", async
   expect(await naturalWidth(device)).toBe(2048);
   expect(api.summary()).toEqual(expect.arrayContaining([`GET /blob/${id}`, `GET /blob/${id}/key`]));
 
-  // Kept on that device: opening it again downloads nothing
+  /* Kept on that device: opening it again downloads nothing */
   api.reset();
   await device.reload();
   await expect(shown(device)).toHaveAttribute("src", /^blob:/);
@@ -87,7 +89,9 @@ test("112. the same image added again is found by its tag, and not uploaded twic
   await knotWithImage(page, "Second", "photo.jpg");
   await save(page, api, "k2");
   expect(await imageIds(page)).toEqual([id]);
-  expect(api.find("PUT", `/blob/${id}`)).toHaveLength(1); // uploaded once (covers are other blobs)
+
+  /* Uploaded once (covers are other blobs) */
+  expect(api.find("PUT", `/blob/${id}`)).toHaveLength(1);
   expect(api.knotBlobs.get("k2")).toContain(id);
 });
 
@@ -100,7 +104,9 @@ test("113. an image added offline shows at once, and uploads before the knot whe
   await page.keyboard.type("Offline\n");
   await picker(page).setInputFiles(testImage("small.png"));
   await expect(shown(page)).toHaveAttribute("src", /^blob:/);
-  expect(await naturalWidth(page)).toBe(640); // small enough: kept at its size
+
+  /* Small enough: kept at its size */
+  expect(await naturalWidth(page)).toBe(640);
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
 
@@ -108,9 +114,65 @@ test("113. an image added offline shows at once, and uploads before the knot whe
   await context.setOffline(false);
   const [id] = await imageIds(page);
   await expect.poll(() => api.knotBlobs.get("k1") ?? []).toContain(id);
-  expect(api.blobs.get(id!)!.tag).toBeNull(); // no duplicate check offline
+
+  /* Kept, so a later copy finds it */
+  expect(api.blobs.get(id!)!.tag).toBeTruthy();
   const paths = api.calls.map((c) => `${c.method} ${c.path}`);
   expect(paths.indexOf(`PUT /blob/${id}`)).toBeLessThan(paths.indexOf("POST /knot"));
+});
+
+/* Opens the editor, then goes offline before typing a title line */
+async function offlineKnot(page: Page, api: MockApi, context: BrowserContext, title: string) {
+  await page.goto("/editor");
+  await expect(editor(page)).toBeVisible();
+  api.offline = true;
+  await context.setOffline(true);
+  await editor(page).click();
+  await page.keyboard.type(`${title}\n`);
+}
+
+async function backOnline(api: MockApi, context: BrowserContext) {
+  api.offline = false;
+  await context.setOffline(false);
+}
+
+test("157. an image added offline keeps its tag, so the same image added later online reuses it", async ({ page, api, context }) => {
+  await offlineKnot(page, api, context, "Offline");
+  await picker(page).setInputFiles(testImage("small.png"));
+  await expect(shown(page)).toHaveAttribute("src", /^blob:/);
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
+  const [id] = await imageIds(page);
+  await backOnline(api, context);
+  await expect.poll(() => api.knotBlobs.get("k1") ?? []).toContain(id);
+  expect(api.blobs.get(id!)!.tag).toBeTruthy();
+
+  await knotWithImage(page, "Online", "small.png");
+  await save(page, api, "k2");
+  expect(await imageIds(page)).toEqual([id]);
+  expect(api.find("PUT", `/blob/${id}`)).toHaveLength(1);
+});
+
+test("158. the same image added twice offline: the second upload's tag is taken, so it is sent again without it", async ({ page, api, context }) => {
+  await offlineKnot(page, api, context, "Twice");
+  await picker(page).setInputFiles(testImage("small.png"));
+  await expect(shown(page)).toHaveCount(1);
+  await picker(page).setInputFiles(testImage("small.png"));
+  await expect(shown(page)).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
+  const [first, second] = await imageIds(page);
+
+  /* No duplicate check offline: two blobs */
+  expect(first).not.toBe(second);
+
+  await backOnline(api, context);
+  await expect.poll(() => api.knotBlobs.get("k1") ?? []).toEqual(expect.arrayContaining([first, second]));
+  expect(api.blobs.get(first!)!.tag).toBeTruthy();
+  expect(api.blobs.get(second!)!.tag).toBeNull();
+
+  /* 409 with the tag, then 201 without */
+  expect(api.find("PUT", `/blob/${second}`)).toHaveLength(2);
 });
 
 test("114. SVGs stay SVGs, cleaned of scripts; GIFs become WebP like other images", async ({ page, api }) => {
@@ -119,7 +181,9 @@ test("114. SVGs stay SVGs, cleaned of scripts; GIFs become WebP like other image
   await page.keyboard.type("Pictures\n");
   await picker(page).setInputFiles(testImage("unsafe.svg"));
   await expect(shown(page)).toHaveAttribute("src", /^blob:/);
-  expect(await naturalWidth(page)).toBe(200); // its own size, not resized
+
+  /* Its own size, not resized */
+  expect(await naturalWidth(page)).toBe(200);
   await save(page, api);
   api.masterKey = await clientMasterKey(page);
   const [svgId] = await imageIds(page);
@@ -165,14 +229,17 @@ test("116. cards show an image's alt text, not its link; removing it updates the
   await expect(card(page, "Trip")).not.toContainText("fmk:img");
 
   await card(page, "Trip").locator(".card-title").click();
-  await shown(page).click(); // selects the image
+
+  /* Selects the image */
+  await shown(page).click();
   await page.keyboard.press("Backspace");
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.knotBlobs.get("k1")).toEqual([]);
 });
 
 test("117. an image's upload shows its progress over it, until the server has it", async ({ page, api }) => {
-  api.writeDelayMs = 1500; // a slow server: the upload's answer takes a while
+  /* A slow server: the upload's answer takes a while */
+  api.writeDelayMs = 1500;
   await page.goto("/editor");
   await editor(page).click();
   await page.keyboard.type("Slow\n");
@@ -181,12 +248,15 @@ test("117. an image's upload shows its progress over it, until the server has it
   await expect(ring).toBeVisible();
   await expect(ring).toHaveAttribute("role", "progressbar");
   await expect(ring).toHaveAttribute("aria-valuenow", /^\d+$/);
-  await expect(ring).toBeHidden({ timeout: 15_000 }); // uploaded
+
+  /* Uploaded */
+  await expect(ring).toBeHidden({ timeout: 15_000 });
   expect(api.blobs.has((await imageIds(page))[0]!)).toBe(true);
 });
 
 test("118. a knot's images have a quota (count and size): over it, the image isn't added", async ({ page, api }) => {
-  api.quota = { knot_count: 3, knot_bytes: 25 * 1024 * 1024 }; // 2 images and a cover
+  /* 2 images and a cover */
+  api.quota = { knot_count: 3, knot_bytes: 25 * 1024 * 1024 };
   await knotWithImage(page, "Full", "photo.jpg");
   await editor(page).locator("p").last().click();
   await picker(page).setInputFiles(testImage("small.png"));
@@ -196,17 +266,19 @@ test("118. a knot's images have a quota (count and size): over it, the image isn
   await expect(shown(page)).toHaveCount(2);
   await save(page, api);
 
-  // Size: a quota smaller than the photo
+  /* Size: a quota smaller than the photo */
   api.quota = { knot_count: 100, knot_bytes: 100 * 1024 };
   await page.goto("/editor");
-  await page.reload(); // the quota is read once per page
+
+  /* The quota is read once per page */
+  await page.reload();
   await editor(page).click();
   await page.keyboard.type("Small\n");
   await picker(page).setInputFiles(testImage("photo.jpg"));
   await expect(page.locator("[data-toast]").last()).toContainText("can't go over 100 KB");
   await expect(shown(page)).toHaveCount(0);
 
-  // The Info dialog shows a knot's use
+  /* The Info dialog shows a knot's use */
   api.quota = { knot_count: 3, knot_bytes: 25 * 1024 * 1024 };
   await page.goto("/knots");
   await page.reload();
@@ -219,16 +291,18 @@ test("118. a knot's images have a quota (count and size): over it, the image isn
 
 test("127. images resize by grips on their edges; the width is kept in the link, and Original size undoes it", async ({ page, api }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await knotWithImage(page, "Big", "photo.jpg"); // 2048 × 1365
+
+  /* 2048 × 1365 */
+  await knotWithImage(page, "Big", "photo.jpg");
   const img = shown(page).first();
   const box = async () => (await img.boundingBox())!;
 
-  // Not resized: its own shape, at most 60% of the screen's height and the editor's width
+  /* Not resized: its own shape, at most 60% of the screen's height and the editor's width */
   const before = await box();
   expect(before.height).toBeLessThanOrEqual(800 * 0.6 + 1);
   expect(before.width / before.height).toBeCloseTo(2048 / 1365, 1);
 
-  // Dragging the right grip in: smaller, same shape, with the width shown while dragging
+  /* Dragging the right grip in: smaller, same shape, with the width shown while dragging */
   await img.click();
   const handle = editor(page).locator("[data-resize-handle=right]");
   await expect(handle).toBeVisible();
@@ -242,20 +316,20 @@ test("127. images resize by grips on their edges; the width is kept in the link,
   expect(after.width).toBeLessThan(before.width - 150);
   expect(after.width / after.height).toBeCloseTo(before.width / before.height, 1);
 
-  // Saved as plain Markdown: the link with its width as a fragment
+  /* Saved as plain Markdown: the link with its width as a fragment */
   await save(page, api);
   const [id] = await imageIds(page);
   const width = Math.round(after.width);
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await expect(cm(page)).toContainText(new RegExp(`fmk:img/${id}\\?w=2048&h=1365#width=${width - 1}|${width}|${width + 1}`));
 
-  // A reload shows it at that width
+  /* A reload shows it at that width */
   await page.reload();
   await page.getByRole("tab", { name: /^Rich/ }).click();
   await expect(img).toHaveAttribute("src", /^blob:/);
   expect(Math.abs((await box()).width - after.width)).toBeLessThan(2);
 
-  // Original size: back to how it showed before
+  /* Original size: back to how it showed before */
   await img.click();
   await page.locator("[data-image-menu]").getByTitle("Original size").click();
   expect(Math.abs((await box()).width - before.width)).toBeLessThan(2);
@@ -283,7 +357,14 @@ test.describe("128. touch", () => {
     const after = (await img.boundingBox())!;
     expect(after.width).toBeLessThan(before.width - 80);
 
-    // Committed: saved with the knot (a resize that never ended would not be)
+    /* Lifting the finger ends the resize (no mouse event needed): a later swipe doesn't resize */
+    await expect(editor(page).locator("[data-resize-state]").first()).toHaveAttribute("data-resize-state", "false");
+    await touch("touchStart", 300, 750);
+    for (let i = 1; i <= 6; i++) await touch("touchMove", 300 + i * 15, 750 - i * 20);
+    await touch("touchEnd");
+    expect(Math.abs((await img.boundingBox())!.width - after.width)).toBeLessThan(1);
+
+    /* Committed: saved with the knot (a resize that never ended would not be) */
     await save(page, api);
     await page.getByRole("tab", { name: /^Plain/ }).click();
     await expect(cm(page)).toContainText("#width=");
@@ -304,26 +385,28 @@ test("132. YouTube embeds resize like images: full width until resized, then the
   const frame = embed.locator("iframe");
   await expect(frame).toHaveCount(1);
 
-  // Untouched: as wide as the editor, 16:9, and the Markdown stays short
+  /* Untouched: as wide as the editor, 16:9, and the Markdown stays short */
   const full = (await frame.boundingBox())!;
   const editorWidth = (await editor(page).boundingBox())!.width;
   expect(full.width).toBeGreaterThan(editorWidth - 40);
   expect(full.width / full.height).toBeCloseTo(16 / 9, 1);
 
-  // The right grip (shown on hover) makes it smaller, still 16:9
+  /* The right grip (shown on hover) makes it smaller, still 16:9 */
   await embed.hover();
   const grip = embed.locator("[data-resize-handle=right]");
   await expect(grip).toBeVisible();
   const g = (await grip.boundingBox())!;
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
   await page.mouse.down();
-  await page.mouse.move(g.x - 400, g.y, { steps: 8 }); // over the player: it must not catch the drag
+
+  /* Over the player: it must not catch the drag */
+  await page.mouse.move(g.x - 400, g.y, { steps: 8 });
   await page.mouse.up();
   const small = (await frame.boundingBox())!;
   expect(small.width).toBeLessThan(full.width - 350);
   expect(small.width / small.height).toBeCloseTo(16 / 9, 1);
 
-  // Kept in the Markdown, and shown at that width after a reload
+  /* Kept in the Markdown, and shown at that width after a reload */
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.attrs.has("k1")).toBe(true);
   await page.getByRole("tab", { name: /^Plain/ }).click();
@@ -341,7 +424,8 @@ test("147. a YouTube embed's link can be changed from its menu, which sits just 
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await cm(page).click();
   await page.keyboard.press("ControlOrMeta+End");
-  // Narrower than the editor: the menu must follow the video, not the editor's middle
+
+  /* Narrower than the editor: the menu must follow the video, not the editor's middle */
   await page.keyboard.insertText('\n:::youtube {src="https://www.youtube.com/watch?v=aqz-KE-bpKQ" width="400"} :::\n');
   await page.getByRole("tab", { name: /^Rich/ }).click();
   const embed = editor(page).locator("[data-node=youtube]");
@@ -350,14 +434,16 @@ test("147. a YouTube embed's link can be changed from its menu, which sits just 
   const link = menu.getByLabel("YouTube link");
   const change = menu.getByTitle("Change the video");
 
-  // The first click selects the embed (not the player): a small Edit link button shows
+  /* The first click selects the embed (not the player): a small Edit link button shows */
   await expect(menu).toHaveCount(0);
   await embed.locator("[data-youtube-cover]").click();
   await expect(edit).toBeVisible();
   await expect(link).toHaveCount(0);
-  await expect(embed.locator("[data-youtube-cover]")).toBeHidden(); // the player takes clicks now
 
-  // Clicking a line of text right after: the menu goes, and doesn't come back on that line
+  /* The player takes clicks now */
+  await expect(embed.locator("[data-youtube-cover]")).toBeHidden();
+
+  /* Clicking a line of text right after: the menu goes, and doesn't come back on that line */
   await editor(page).getByText("Film").click();
   await expect(menu).toBeHidden();
   await page.waitForTimeout(300);
@@ -365,7 +451,7 @@ test("147. a YouTube embed's link can be changed from its menu, which sits just 
   await embed.locator("[data-youtube-cover]").click();
   await expect(edit).toBeVisible();
 
-  // Just above the video, centered on it
+  /* Just above the video, centered on it */
   await expect(async () => {
     const [m, v] = await Promise.all([menu.boundingBox(), embed.locator("[data-media-box]").boundingBox()]);
     expect(Math.abs(m!.x + m!.width / 2 - (v!.x + v!.width / 2))).toBeLessThan(2);
@@ -373,18 +459,20 @@ test("147. a YouTube embed's link can be changed from its menu, which sits just 
     expect(v!.y - (m!.y + m!.height)).toBeLessThan(12);
   }).toPass({ timeout: 5_000 });
 
-  // The field opens with the link; not a YouTube link can't be applied; Escape closes it
+  /* The field opens with the link. A non-YouTube link can't be applied. Escape closes it */
   await edit.click();
   await expect(link).toBeFocused();
   await expect(link).toHaveValue("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
-  await expect(change).toBeDisabled(); // nothing changed yet
+
+  /* Nothing changed yet */
+  await expect(change).toBeDisabled();
   await link.fill("https://example.com/video");
   await expect(change).toBeDisabled();
   await link.press("Escape");
   await expect(link).toHaveCount(0);
   await expect(edit).toBeVisible();
 
-  // Another video: the player shows it, and the knot saves the new link
+  /* Another video: the player shows it, and the knot saves the new link */
   await edit.click();
   await expect(link).toHaveValue("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
   await link.fill("https://www.youtube.com/watch?v=eRsGyueVLvQ");
@@ -415,7 +503,8 @@ test("150. a YouTube Short shows upright (9:16), at most 60% of the screen's hei
   const s = (await short!.boundingBox())!;
   expect(s.height / s.width).toBeCloseTo(16 / 9, 1);
   expect(s.height).toBeLessThanOrEqual(900 * 0.6 + 1);
-  // An ordinary video stays 16:9, across the editor
+
+  /* An ordinary video stays 16:9, across the editor */
   const v = (await video!.boundingBox())!;
   expect(v.width / v.height).toBeCloseTo(16 / 9, 1);
   expect(v.width).toBeGreaterThan(s.width * 2);
@@ -425,7 +514,9 @@ test("151. the image menu sits just above the image, centered on it", async ({ p
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/editor");
   await editor(page).click();
-  await page.locator("[data-image-picker]").setInputFiles(testImage("small.png")); // narrower than the editor
+
+  /* Narrower than the editor */
+  await page.locator("[data-image-picker]").setInputFiles(testImage("small.png"));
   const img = editor(page).locator("img[data-blob]");
   await expect(img).toHaveAttribute("src", /^blob:/);
   await img.click();

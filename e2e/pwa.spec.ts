@@ -4,11 +4,15 @@ import { card, clientMasterKey, editor, expect, logOut, newKnot, test } from "./
 import { TEST_USER, type MockApi } from "./mock-api";
 import { testImage } from "./test-images";
 
-// The installable app, against the production build (`vite preview`, the "pwa" project): the
-// service worker is off in the dev server. Each test logs in itself (another origin than the
-// shared login's)
+/**
+ * The installable app, against the production build (`vite preview`, the "pwa" project).
+ *
+ * Notes:
+ * + The service worker is off in the dev server
+ * + Each test logs in by itself (its origin isn't the shared login's)
+ */
 
-// Log in through the form, with "Remember me" (as an installed app does)
+/* Log in through the form, with "Remember me" (as an installed app does) */
 async function logIn(page: Page) {
   await page.fill("#username", TEST_USER.username);
   await page.fill("#password", TEST_USER.password);
@@ -17,8 +21,10 @@ async function logIn(page: Page) {
   await expect(page).not.toHaveURL(/\/login/, { timeout: 30_000 });
 }
 
-// The service worker is installed and controls the page. It controls pages loaded after it
-// is installed, so the page loads again
+/**
+ * The service worker is installed and controls the page.
+ * It only controls pages loaded after it is installed, so the page loads again.
+ */
 async function controlled(page: Page) {
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
@@ -26,8 +32,8 @@ async function controlled(page: Page) {
 }
 
 /**
- * Shares to the app as Android's share menu does: a multipart form posted to /share (the
- * manifest's share target), here submitted from the page.
+ * Shares to the app as Android's share menu does: a multipart form posted to /share,
+ * submitted from the page.
  *
  * @param {Page} page A page the service worker controls
  * @param {object} share The title, text, link and image files (paths) to share
@@ -66,7 +72,7 @@ async function share(page: Page, s: { title?: string; text?: string; url?: strin
   await expect(page).toHaveURL(/\/(share|login)/);
 }
 
-// The network goes down: requests fail, and the browser knows it is offline
+/* The network goes down: requests fail, and the browser knows it is offline */
 async function setOffline(context: BrowserContext, api: MockApi, offline: boolean) {
   api.offline = offline;
   await context.setOffline(offline);
@@ -94,8 +100,11 @@ test("136. offline after a restart, a knot opened before opens from the device, 
   await page.goto("/login");
   await logIn(page);
   await controlled(page);
-  await newKnot(page, api, "Kept\nbody"); // opened here: kept on the device
-  // A knot from another device, never opened here: only its card is on this device
+
+  /* Opened here: kept on the device */
+  await newKnot(page, api, "Kept\nbody");
+
+  /* A knot from another device, never opened here: only its card is on this device */
   api.masterKey = await clientMasterKey(page);
   const attrs = { color: null, pinned: false, order: 1, title: "Elsewhere", preview: "", tags: [], labels: [], category: null };
   api.knots.set("other", { id: "other", revision: ++api.revision });
@@ -103,9 +112,11 @@ test("136. offline after a restart, a knot opened before opens from the device, 
   await page.goto("/knots");
   await expect(card(page, "Elsewhere")).toBeVisible();
 
-  // A restart, offline: the app, its cards, and the knot opened before
+  /* A restart, offline: the app, its cards, and the knot opened before */
   await setOffline(context, api, true);
-  await page.reload(); // from the service worker's cache
+
+  /* From the service worker's cache */
+  await page.reload();
   await card(page, "Kept").locator(".card-title").click();
   await expect(editor(page)).toContainText("body");
   await editor(page).locator("p").last().click();
@@ -114,15 +125,15 @@ test("136. offline after a restart, a knot opened before opens from the device, 
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
 
-  // Another restart, still offline: the waiting edit shows (it is newer than the kept copy)
+  /* Another restart, still offline: the waiting edit shows (it's newer than the kept copy) */
   await page.reload();
   await expect(editor(page)).toContainText("body edited offline");
 
-  // A knot never opened here can't open offline, and says why
+  /* A knot never opened here can't open offline, and says why */
   await page.goto("/editor/other");
   await expect(page.getByRole("alert")).toContainText("This knot isn't on this device yet");
 
-  // Back online: the edit is sent, based on the revision it was made on
+  /* Back online: the edit is sent, based on the revision it was made on */
   api.reset();
   await setOffline(context, api, false);
   await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
@@ -135,9 +146,13 @@ test("137. a new version is offered; Reload saves the open knot first, then swit
   await controlled(page);
   await newKnot(page, api, "Update\nbody");
 
-  // A new build: the service worker's file changes. `vite preview` reads the file on each
-  // request (Playwright can't route the service worker's own update request), and the tests of
-  // this file run one at a time
+  /**
+   * A new build: the service worker's file changes.
+   *
+   * Notes:
+   * + `vite preview` reads the file on each request (Playwright can't route the update request)
+   * + The tests of this file run one at a time
+   */
   const file = "dist/sw.js";
   const original = readFileSync(file, "utf8");
   try {
@@ -166,7 +181,7 @@ test("138. a share opens Edit or Quick save; both make a knot of the text, the l
   await logIn(page);
   await controlled(page);
 
-  // Edit: the editor starts with the image, then the text; leaving saves it
+  /* Edit: the editor starts with the image, then the text. Leaving saves it */
   await share(page, { title: "Dal", text: "Try this one", url: "https://example.com/dal", images: [testImage("small.png")] });
   const view = page.locator("[data-share]");
   await expect(view).toContainText("Try this one");
@@ -179,7 +194,7 @@ test("138. a share opens Edit or Quick save; both make a knot of the text, the l
   await expect(card(page, "Dal")).toBeVisible();
   expect(api.blobs.size).toBeGreaterThan(0);
 
-  // Quick save: made without opening it, with its cover
+  /* Quick save: made without opening it, with its cover */
   await share(page, { text: "Read later https://example.com/a", url: "https://example.com/a", images: [testImage("small.png")] });
   await view.getByRole("button", { name: "Quick save" }).click();
   await expect(page).toHaveURL(/\/knots$/);
@@ -187,9 +202,11 @@ test("138. a share opens Edit or Quick save; both make a knot of the text, the l
   await expect(card(page, "Read later").locator("[data-cover] img")).toHaveAttribute("src", /^blob:/);
   api.masterKey = await clientMasterKey(page);
   const attrs = api.open(api.attrs.get("k2")!, "knot_attributes") as { title: string };
-  expect(attrs.title).toBe("Read later https://example.com/a"); // the link isn't added twice
 
-  // Nothing waits any more
+  /* The link isn't added twice */
+  expect(attrs.title).toBe("Read later https://example.com/a");
+
+  /* Nothing waits any more */
   await page.goto("/share");
   await expect(view).toContainText("Nothing was shared");
 });
@@ -200,7 +217,7 @@ test("156. a YouTube video shared from YouTube's app: the title as plain text, a
   await controlled(page);
   const view = page.locator("[data-share]");
 
-  // Edit: the editor shows the title as a line of text (not a heading), then the player
+  /* Edit: the editor shows the title as a line of text (not a heading), then the player */
   await share(page, { title: "Big Buck Bunny 60fps 4K", text: "https://youtu.be/aqz-KE-bpKQ?si=Tr4ck1ngP4rt" });
   await view.getByRole("button", { name: "Edit" }).click();
   await expect(editor(page).locator("p").first()).toHaveText("Big Buck Bunny 60fps 4K");
@@ -210,7 +227,7 @@ test("156. a YouTube video shared from YouTube's app: the title as plain text, a
   await expect.poll(() => api.find("POST", "/knot").length).toBe(1);
   await expect(card(page, "Big Buck Bunny 60fps 4K").locator("[data-youtube]")).toBeVisible();
 
-  // Quick save: the same, without opening it (the tracking part of the link is gone)
+  /* Quick save: the same, without opening it (the tracking part of the link is gone) */
   await share(page, { title: "Sintel", url: "https://www.youtube.com/watch?v=eRsGyueVLvQ&si=abc" });
   await view.getByRole("button", { name: "Quick save" }).click();
   await expect(page).toHaveURL(/\/knots$/);
@@ -236,7 +253,7 @@ test.describe("logged out", () => {
   });
 
   test("140. installed, Remember me is ticked; offline, the login page says it can't log in", async ({ page, context }) => {
-    // As the installed app runs (`display-mode: standalone`)
+    /* As the installed app runs (`display-mode: standalone`) */
     await page.addInitScript(() => {
       const real = window.matchMedia.bind(window);
       window.matchMedia = (q: string) =>
@@ -246,7 +263,9 @@ test.describe("logged out", () => {
     await expect(page.getByLabel("Remember me")).toBeChecked();
     await controlled(page);
     await context.setOffline(true);
-    await page.reload(); // from the cache
+
+    /* From the cache */
+    await page.reload();
     await expect(page.locator("[data-login-offline]")).toContainText("You're offline");
   });
 });
@@ -265,11 +284,14 @@ test.describe("themes", () => {
     for (const t of themes) {
       await page.getByTitle("Theme").click();
       await page.locator(".dropdown-content label", { hasText: new RegExp(`^\\s*${t}\\s*$`) }).click();
-      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // closes the menu
+
+      /* Closes the menu */
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(t);
       seen.set(t, await colors());
     }
-    // Each theme has its own colors: none fell back to another (the default)
+
+    /* Each theme has its own colors (none fell back to the default) */
     const byColors = new Map<string, string[]>();
     for (const [t, c] of seen) byColors.set(c, [...(byColors.get(c) ?? []), t]);
     expect([...byColors.values()].filter((ts) => ts.length > 1)).toEqual([]);

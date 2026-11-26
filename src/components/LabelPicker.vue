@@ -4,7 +4,6 @@ import { useToastsStore } from "@/stores/toasts";
 import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef } from "vue";
 
-// Keep's "Label note": filter or name a new label, tick the ones the knot has
 const model = defineModel<string[]>({ required: true });
 
 const { labels, createLabel } = useTaxonomy();
@@ -16,7 +15,7 @@ const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
   return q ? labels.value.filter((l) => l.name.toLowerCase().includes(q)) : labels.value;
 });
-// Offered when no label has exactly this name
+
 const canCreate = computed(() => {
   const q = query.value.trim().toLowerCase();
   return !!q && !labels.value.some((l) => l.name.toLowerCase() === q);
@@ -29,8 +28,6 @@ function toggle(id: string) {
 async function create() {
   const name = query.value.trim();
   if (!name) return;
-  // The Create button goes away once the new one exists: focus moves here first, or a menu
-  // would close
   input.value?.focus();
   try {
     const id = await createLabel(name);
@@ -41,7 +38,6 @@ async function create() {
   }
 }
 
-// Enter: create the typed label, or tick the only match
 function onEnter() {
   if (canCreate.value) return create();
   if (filtered.value.length === 1) toggle(filtered.value[0]!.id);
@@ -57,12 +53,7 @@ function onEnter() {
     <ul class="max-h-56 overflow-auto">
       <li v-for="l in filtered" :key="l.id">
         <label class="flex items-center gap-2 rounded px-1 py-1 cursor-pointer hover:bg-base-content/5">
-          <input
-            type="checkbox"
-            class="checkbox checkbox-sm"
-            :checked="model.includes(l.id)"
-            @change="toggle(l.id)"
-          />
+          <input type="checkbox" class="checkbox checkbox-sm" :checked="model.includes(l.id)" @change="toggle(l.id)" />
           <span class="size-2 rounded-full shrink-0" :class="swatchOf(l.color) ?? 'bg-base-content/20'"></span>
           <span class="truncate text-sm">{{ l.name }}</span>
         </label>

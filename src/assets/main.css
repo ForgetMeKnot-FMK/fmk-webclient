@@ -9,7 +9,7 @@
 /* Softer text (bars, menus, captions, card details): the only muted text level, changed here.
    85% keeps a 4.5:1 contrast on base-100 in every DaisyUI theme (70% fails in 6 of them) */
 @utility text-soft {
-  @apply text-soft;
+  @apply text-base-content/85;
 }
 
 /* --- Typography: Libron (self-hosted) for all text; code stays monospace --- */

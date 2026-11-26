@@ -1,21 +1,43 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
-// Images picked from the new-knot menus (+ button, New knot), handed to the editor that
-// /editor?type=image opens. The picker must open on the click itself (browsers allow nothing
-// else), so the files are picked first, then the editor opens with them.
-// `shared`: a share from another app (ShareView's Edit), for /editor?type=shared
+/**
+ * For images picked from the new-knot menus or shared from another app.
+ *
+ * Whenever an image-type knot is created, a file picker opens first.
+ *
+ * The picked images will then be handed over to the editor with `/editor?type=image`.
+ *
+ * For shared images from other apps (PWA), it is handed over with `/editor?type=shared`.
+ */
 export const useNewKnotStore = defineStore("newKnot", () => {
   const images = ref<File[]>([]);
   const shared = ref<{ markdown: string; files: File[] } | null>(null);
-  // The files, once: a reload of the page doesn't add them again
+
+  /**
+   * Takes (moves) the files from the store, when the image picker was used
+   * for new image-type knots.
+   *
+   * The files are not available in the store after they have been taken.
+   *
+   * @returns {File[]}  The files taken from the store
+   */
   function take() {
     const files = images.value;
     images.value = [];
     return files;
   }
-  // The share, once (like `take`)
-  function takeShared() {
+
+  /**
+   * Takes (moves) the markdown and the files from the store,
+   * when the images were shared from other apps (PWA).
+   *
+   * The files are not available in the store after they have been taken.
+   *
+   * @returns {{ markdown: string; files: File[] } | null } The markdown and files
+   *          from the store, `null` if nothing was shared
+   */
+  function takeShared(): { markdown: string; files: File[] } | null {
     const share = shared.value;
     shared.value = null;
     return share;

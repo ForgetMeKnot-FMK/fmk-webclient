@@ -18,18 +18,26 @@ import {
 } from "./crypto";
 
 /**
- * Config
+ **************************************************************************************************
+ ****************************************** Configuration *****************************************
+ **************************************************************************************************
  */
 
+/**
+ * API Base URL is currently set to be `<host>:<port>/api/v1`
+ *
+ * TODO: Need to restructure the versioning thing later
+ */
 const BASE_URL: string = `${import.meta.env.VITE_API_BASE_URL}/api/v1`;
 
 /**
- * Requests
+ **************************************************************************************************
+ ******************************************** Requests ********************************************
+ **************************************************************************************************
  */
 
 /**
- * A non-2xx response from the API; `status` lets callers tell failures apart, and `body` is
- * the parsed JSON response, if any (a `409` on `PUT /user/attr` sends the current row)
+ * A non-2xx response from the API
  */
 class ApiError extends Error implements FMKApiError {
   status: number;
@@ -43,13 +51,16 @@ class ApiError extends Error implements FMKApiError {
   }
 }
 
-// Called when the server rejects the session (401), with the Bearer header that was sent.
-// Set by App.vue, which owns the router
+/**
+ * Function to be called when the server rejects a session (401) with a bearer header
+ * This function is set by `App.vue`, initialized to `null` here
+ */
 let unauthorizedHandler: ((rejected: string | undefined) => void) | null = null;
 const onUnauthorized = (handler: (rejected: string | undefined) => void) => {
   unauthorizedHandler = handler;
 };
 
+/* JSON parser utility, just returns `undefined` when parsing fails */
 const parseJson = (text: string): unknown => {
   try {
     return text ? JSON.parse(text) : undefined;
@@ -61,11 +72,10 @@ const parseJson = (text: string): unknown => {
 /**
  * Sends one JSON request to the API
  *
- * @param {string} method HTTP method (`GET`, `POST`, `PUT` or `DELETE`)
- * @param {string} path Endpoint path, relative to `BASE_URL` (e.g. `/knot/abc/attr`)
- * @param {unknown} body JSON payload; nothing is sent when `undefined`
- * @param {FMKRequestOptions} options `auth` (default `true`): send the session's Bearer header;
- *                                    `keepalive`: let the request finish if the page closes
+ * @param {string} method HTTP method [`GET` | `POST` | `PUT` | `DELETE`]
+ * @param {string} path request endpoint relative to `BASE_URL` (e.g. `/knot/abc/attr`)
+ * @param {unknown} body JSON payload
+ * @param {FMKRequestOptions} options options, such as keepalive, auth, etc.
  *
  * @returns {Promise<T>} The parsed JSON response, or `undefined` when it's empty (e.g. `204`)
  * @throws {ApiError} On any non-2xx response (with the parsed response `body`, if any)
@@ -94,14 +104,14 @@ const request = async <T>(
 };
 
 /**
- * Sends one request with raw bytes (blobs), or for raw bytes.
+ * Sends a request to send/recieve raw bytes (blobs)
  *
- * @param {string} method `GET` or `PUT`
- * @param {string} path Endpoint path, relative to `BASE_URL` (e.g. `/blob/<id>`)
- * @param {Uint8Array | undefined} body The bytes to send, if any
- * @param {Record<string, string>} extra More headers (e.g. `X-Blob-Key`)
- * @param {FMKRequestOptions} options As for `request`
- * @returns {Promise<Response>} The response, to be read by the caller
+ * @param {string} method [`GET` | `PUT`]
+ * @param {string} path request endpoint relative to `BASE_URL` (e.g. `/knot/abc/attr`)
+ * @param {Uint8Array | undefined} body blob bytes to send (if any)
+ * @param {Record<string, string>} extra additional headers (e.g. `X-Blob-Key`)
+ * @param {FMKRequestOptions} options options, such as keepalive, auth, etc.
+ * @returns {Promise<Response>} the API response
  * @throws {ApiError} On any non-2xx response (with the parsed JSON body, if any)
  */
 const requestRaw = async (
@@ -126,16 +136,17 @@ const requestRaw = async (
 };
 
 /**
- * Uploads raw bytes (a blob), and reports how much is sent. fetch can't tell upload progress,
- * so this uses axios (XMLHttpRequest).
+ * Uploads a blob, and reports percentage progress.
+ * Note: Using axios here, since fetch can't do upload progress
  *
- * @param {string} path Endpoint path, relative to `BASE_URL` (e.g. `/blob/<id>`)
- * @param {Uint8Array} body The bytes
- * @param {Record<string, string>} extra More headers (e.g. `X-Blob-Key`)
- * @param {(fraction: number) => void} [onProgress] Called as the bytes go, with 0 to 1
- * @returns {Promise<T>} The parsed JSON response, or `undefined` when it's empty
- * @throws {ApiError} On a non-2xx response; a `TypeError` when the server can't be reached
- *   (like fetch, so the outbox knows to wait)
+ * @param {string} path request endpoint relative to `BASE_URL` (e.g. `/knot/abc/attr`)
+ * @param {Uint8Array} body blob bytes
+ * @param {Record<string, string>} extra additional headers (e.g. `X-Blob-Key`)
+ * @param {(fraction: number) => void} [onProgress] callback function for progress report
+ * @returns {Promise<T>} Parsed JSON response, `undefined` when empty
+ * @throws {ApiError} On a non-2xx response.
+ *          This is a `TypeError` instead when the server can't be reached
+ *          (like fetch, so the outbox knows to wait)
  */
 const uploadBytes = async <T>(
   path: string,
@@ -151,7 +162,7 @@ const uploadBytes = async <T>(
   try {
     const res = await axios.put(`${BASE_URL}${path}`, body, {
       headers,
-      transformRequest: (data) => data, // the bytes as they are
+      transformRequest: (data) => data,
       onUploadProgress: (e) => e.total && onProgress?.(e.loaded / e.total),
     });
     return res.data as T;
@@ -163,7 +174,7 @@ const uploadBytes = async <T>(
 };
 
 /**
- * The server API (also `window.FMK.api` in development); see `FMKAPI` for the contract
+ * The server API, see the `FMKAPI` type definition for details
  */
 const api: FMKAPI = {
   baseUrl: BASE_URL,
@@ -177,19 +188,39 @@ const api: FMKAPI = {
 };
 
 /**
- * Auth
+ **************************************************************************************************
+ ***************************************** Auth + Security ****************************************
+ **************************************************************************************************
  */
 
-// What login, registration or a password change is doing, for showing progress (`onStep`):
-// prelogin: fetching the KDF settings; derive: Argon2 (the slow part); verify: /login;
-// unlock: opening the keys and the session; send: /register; save: PUT /user/password
+/**
+ * What the login, registration, or a password-change process is doing at the moment.
+ * This is to show the progress on the UI (see `onStep`).
+ *
+ * Steps:
+ * + prelogin:  fetching the KDF settings before the final login process, uses: POST `/prelogin`
+ * + derive:    the KDF key derivation process, using Argon2 (slow process, done with a worker)
+ * + verify:    the final/actual login process, uses: POST `/login`
+ * + unlock:    opening the wrapped keys and the session using the derived keys
+ * + send:      the registration process, uses: POST `/register`
+ * + save:      the password change process, uses: PUT `/user/password`
+ */
 export type AuthStep = "prelogin" | "derive" | "verify" | "unlock" | "send" | "save";
 
-// Why a password change failed: the current password is wrong (the server checked it), or
-// the server couldn't be reached or refused for another reason
+/**
+ * Password change failure
+ *
+ * Can happen when:
+ * + The current password is incorrect
+ * + The server cannot be reached or the request was refused for some reason
+ */
 export type PasswordChangeError = { message: "wrong password" | "no connection" };
 
-// `/prelogin` response: the KDF parameters the user registered with
+/**
+ * API response to the `/prelogin` request
+ *
+ * This contains the KDF parameters the user registered with
+ */
 type PreloginResponse = {
   kdf_salt: string;
   kdf_iterations: number;
@@ -199,6 +230,14 @@ type PreloginResponse = {
 
 // `/login` response (base64): the account keys wrapped with the stretched KEK,
 // and the session id sealed to the user's X25519 public key
+
+/**
+ * API response to the `/login` request
+ *
+ * Notes:
+ * + The fields are keys and salt values, where the keys are wrapped with the stretched KEK.
+ * + The response also contains the session ID, which is sealed using the user's public key
+ */
 type LoginResponse = {
   encrypted_master_key: string;
   encrypted_master_key_iv: string;
@@ -209,15 +248,16 @@ type LoginResponse = {
 };
 
 /**
- * Registers a new user. All key material is generated client-side; the password never leaves
- * the device (only the `authHash` derived from it does)
+ * Registers a new user
+ *
+ * Notes: All key material must be generated on the client!
  *
  * @param {string} name Display name, from user input
  * @param {string} username Username, from user input
- * @param {string} password Plaintext password, recieved from user input
+ * @param {string} password Plaintext password, from user input
  * @param {(step: AuthStep) => void} [onStep] Called as each step starts, for showing progress
  *
- * @returns {Promise<boolean>} Whether the account was created; a failure is logged, not thrown
+ * @returns {Promise<boolean>} Whether the account was created
  */
 const register = async (
   name: string,
@@ -241,12 +281,12 @@ const register = async (
 };
 
 /**
- * Unwraps the account keys from a `/login` response, and opens the sealed session id with them
+ * Unwraps the account keys from a `/login` response, and opens the sealed session ID with them
  *
  * @param {Uint8Array} masterSecret The client-side master secret, derived from the password
  * @param {LoginResponse} res The `/login` response
  *
- * @returns {FMKSession} The session id and the master key (raw bytes)
+ * @returns {FMKSession} The session ID and the master key
  */
 const openLoginResponse = (masterSecret: Uint8Array, res: LoginResponse): FMKSession => {
   // Key length in bytes
@@ -259,9 +299,22 @@ const openLoginResponse = (masterSecret: Uint8Array, res: LoginResponse): FMKSes
     masterSecret,
   );
   const unwrap = (data: string, iv: string) =>
-    sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(null, b64dec(data), null, b64dec(iv), stretchedKEK);
+    sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+      null,
+      b64dec(data),
+      null,
+      b64dec(iv),
+      stretchedKEK,
+    );
 
-  // Only the master key and the session id are kept: the rest is wiped, also on a failure
+  /**
+   * We keep only the following:
+   * + The master key
+   * + The session ID
+   *
+   * Everything else must be wiped.
+   * The wipe must happen on failure as well.
+   */
   let priv_key_x25519: Uint8Array | null = null;
   try {
     priv_key_x25519 = unwrap(res.encrypted_priv_key, res.encrypted_priv_key_iv);
@@ -278,15 +331,14 @@ const openLoginResponse = (masterSecret: Uint8Array, res: LoginResponse): FMKSes
 };
 
 /**
- * Turns a failed `/prelogin` or `/login` request into a `LoginError`. A `4xx`
- * answer means the username or password is wrong. Anything else (offline, a
- * server error) is `no connection`, so the user knows to try again.
+ * Turns a failed `/prelogin` or `/login` request into a `LoginError`.
  *
- * Example: `/login` answers `401` and `refused` is "wrong credentials": that is
- * the error.
+ * Error codes in responses:
+ * + 4xx: Wrong username/password, refused
+ * + any other non-2xx code: No connection, need to try again (e.g. Offline, server error, etc.)
  *
- * @param {unknown} e What the request threw
- * @param {LoginError["message"]} refused The error for a `4xx` answer
+ * @param {unknown} e Whatever was thrown by the request
+ * @param {LoginError["message"]} refused The error for a `4xx` response
  * @returns {LoginError} The error to throw
  */
 const loginError = (e: unknown, refused: LoginError["message"]): LoginError => {
@@ -296,18 +348,19 @@ const loginError = (e: unknown, refused: LoginError["message"]): LoginError => {
 };
 
 /**
- * Logs a user in, in 3 steps:
+ * Logs a user in
  *
- *  (1) `/prelogin`: fetch the user's KDF parameters, and recompute the master secret and `authHash`
- *  (2) `/login`: prove the password with the `authHash`
- *  (3) Unwrap the account keys and open the session id (see `openLoginResponse`)
+ * Steps:
+ *  1. `/prelogin`: fetch the user's KDF parameters, and recompute the master secret and `authHash`
+ *  2. `/login`: prove the password with the `authHash`
+ *  3. Unwrap the account keys and open the session id (see `openLoginResponse`)
  *
  * @param {string} username Username, from user input
- * @param {string} password Plaintext password, recieved from user input
+ * @param {string} password Plaintext password, from user input
  * @param {(step: AuthStep) => void} [onStep] Called as each step starts, for showing progress
- * @param {boolean} [remember] "Remember me": the server keeps the session a month, not a day
+ * @param {boolean} [remember] "Remember me": the server persists the session for 1 month
  *
- * @returns {Promise<FMKSession>} The session id and the master key (raw bytes)
+ * @returns {Promise<FMKSession>} The session ID and the master key
  * @throws {LoginError} `user not found` (prelogin), `wrong credentials` (login), or `no connection`
  */
 const login = async (
@@ -337,7 +390,9 @@ const login = async (
     prelogin.kdf_mem_kib,
     prelogin.kdf_algo,
   );
-  // The master secret is wiped once the keys are unwrapped, or the login failed
+  /**
+   * The master secret must be wiped once the keys are unwrapped, or if the login fails
+   */
   try {
     return await verifyAndUnlock(username, masterSecret, remember, onStep);
   } finally {
@@ -346,14 +401,17 @@ const login = async (
 };
 
 /**
- * Steps 2 and 3 of `login`: prove the password (`/login`), then unwrap the
- * keys and the session id.
+ * The login and unwrapping process after prelogin
+ *
+ * Steps:
+ * 1. Prove the password (`/login`),
+ * 2. Wnwrap the keys and the session ID.
  *
  * @param {string} username Username, from user input
- * @param {Uint8Array} masterSecret The master secret derived from the password
- * @param {boolean} remember "Remember me"
+ * @param {Uint8Array} masterSecret The master secret, derived from the password
+ * @param {boolean} remember "Remember me" switch, from user input
  * @param {(step: AuthStep) => void} [onStep] Called as each step starts
- * @returns {Promise<FMKSession>} The session id and the master key (raw bytes)
+ * @returns {Promise<FMKSession>} The session ID and the master key
  * @throws {LoginError} `wrong credentials`, or `no connection`
  */
 const verifyAndUnlock = async (
@@ -382,7 +440,7 @@ const verifyAndUnlock = async (
   }
 
   /**
-   * Step 3: Unwrap the keys and the session id
+   * Step 3: Unwrap the keys and the session ID
    */
   console.log("[login]", "login successful, unsealing session ID...");
   onStep?.("unlock");
@@ -391,26 +449,39 @@ const verifyAndUnlock = async (
 };
 
 /**
- * Changes the logged-in user's password. The master key stays the same, so no data changes:
- * it is only wrapped again, with the key the new password gives.
+ * Changes the logged-in user's password
  *
- * 1. `/prelogin`: the current KDF settings. Argon2 of the current password gives the auth hash
- *    the server checks (the password itself never leaves the device).
- * 2. Argon2 of the new password, with a new salt: a new auth hash, the master key wrapped
- *    again, and a new X25519 key pair (its only use is sealing the session id at login, and
- *    the old private key isn't kept on the device).
- * 3. `PUT /user/password`. The server checks the current hash (403 when wrong), saves the rest,
- *    and ends the user's other sessions.
+ * What changes:
+ * + Wrapped keys related to the user's credentials
+ * + IVs related to the user's credentials
+ * + Master secret (since its derived from the new password)
+ * + Auth Hash
  *
- * Example: `changePassword("ana", "old pass 1", "new pass 2", key)` resolves to 2 when two
- * other devices were logged out.
+ * What DOES NOT change:
+ * + Master key (only its wrapped version changes)
  *
- * @param {string} username The user's username (the KDF settings are found by it)
+ * Steps:
+ * 1. `/prelogin`: the current KDF settings.
+ *    Argon2 of the current password gives the auth hash.
+ *    The server checks this value.
+ * 2. Argon2 of the new password, with a new salt, and:
+ *    + a new auth hash
+ *    + the master key wrapped again
+ *    + a new X25519 key pair (its only current use is sealing the session ID at login)
+ * 3. `PUT /user/password`.
+ *    The server checks the current hash (403 when wrong),
+ *    saves the rest, and ends the user's other sessions.
+ *
+ * Example:
+ *  `changePassword("ana", "old pass 1", "new pass 2", key)`
+ *  will resolve to 2 when two other devices were logged out.
+ *
+ * @param {string} username The user's username (needed to find the KDF settings)
  * @param {string} current The current password
  * @param {string} next The new password
- * @param {Uint8Array} masterKey The account's master key (not wiped: it stays in use)
+ * @param {Uint8Array} masterKey The account's master key (must not be wiped!)
  * @param {(step: AuthStep) => void} [onStep] Called as each step starts, for showing progress
- * @returns {Promise<number>} How many other sessions ended
+ * @returns {Promise<number>} How many other sessions ended due to this password change
  * @throws {PasswordChangeError} `wrong password`, or `no connection`
  */
 const changePassword = async (

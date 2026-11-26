@@ -1,28 +1,51 @@
 import { mapOffset } from "@/lib/markdownMerge";
 import type { Editor } from "@tiptap/core";
 
-// A character no text has (Unicode private use), put where the cursor is to find it again
+/**
+ * This is a Unicode private use character (will not be typed).
+ * We use it to keep track of our cursor, when switching back and forth
+ * between the rich and plain editors. Throughout this file, it will be
+ * referred to as a "marker".
+ */
 const MARK = "";
-// A line's leading syntax: indent, heading #s, quote >, list bullets or numbers, a task's [ ]
+
+/**
+ * The leading syntax of a line, i.e. what a line can start with.
+ *
+ * Can be:
+ * 1. Headings with `#`
+ * 2. Quotes with `>`
+ * 3. List bullets with `-`, `+` or `*`
+ * 4. Numbered lists
+ * 5. Task items with `- [ ]`
+ */
 const LINE_PREFIX = /^[ \t]*(?:(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)*/;
 
 /**
- * Where the rich editor's cursor goes for a place in the Markdown (switching
- * from Plain to Rich).
+ * Get the rich editor's cursor position,
+ * for when we switch editors from plain -> rich.
  *
- * 1. Put a marker character at that place. At the start of a line, it goes
- *    after the line's syntax (`# `, `- [ ] `...), so the line stays a heading
- *    or a list item.
- * 2. Parse the Markdown with the marker, as the editor does, and find the
- *    marker in the result. Everything before it is the same as in the
- *    editor's document, so that is the position.
+ * Steps:
+ * 1. Place a marker (see `MARK`) at the current position of the cursor, from the
+ *    current offset in the markdown itself.
+ * 2. If it is the start of a line, we place the marker AFTER the line's syntax
+ *    (`#`, `- [ ], etc.), so that we don't accidentally change its rendering.
+ * 3. We parse the markdown with the marker included, and locate the marker's
+ *    position in the result. If we cannot find it, the position is `null`.
+ * 4. We return this value as the ProseMirror position of the cursor
+ *    in the rich document.
  *
- * Example: in "# Title\n\nText", offset 11 (after "Te") gives the position
- * after "Te" in the paragraph.
+ * Example case:
+ *
+ * If we have:
+ *
+ * "# Title\n\nText",
+ *               ^
+ * We will get the cursor position to be at 11 (after "Te" in "Text")
  *
  * @param {Editor} editor The rich editor, showing `markdown`
  * @param {string} markdown The knot's Markdown
- * @param {number} offset The place in it
+ * @param {number} offset Markdown offset value (how much to skip)
  * @returns {number | null} The position, or null when it can't be found
  */
 export function richPosFor(editor: Editor, markdown: string, offset: number): number | null {
@@ -44,17 +67,27 @@ export function richPosFor(editor: Editor, markdown: string, offset: number): nu
 }
 
 /**
- * Where the plain editor's cursor goes for the rich editor's cursor
- * (switching from Rich to Plain).
+ * Get the rich editor's cursor position,
+ * for when we switch editors from rich -> plain.
  *
- * 1. Put a marker character at the cursor in a copy of the document, and
- *    write it as Markdown, as the editor does. The marker's place is the
- *    cursor's place in the editor's Markdown.
- * 2. The knot's Markdown may be written another way (as typed, see
- *    useKnotMarkdown): find the same place in it (`mapOffset`).
+ * Steps:
+ * 1. Place a marker (see `MARK`) at the current position of the cursor, from the
+ *    rich editor's `editor` object.
+ * 2. Write the editor as markdown, and after the switch to the plain editor,
+ *    return the offset at which we can find the marker. If not found, we return
+ *    0 (start of the document).
  *
- * Example: the cursor after "Te" in a paragraph "Text" under "# Title" gives
- * offset 11 in "# Title\n\nText".
+ * Example case:
+ *
+ * If we have the cursor positioned after "Te" in "Text" in the following:
+ *
+ * ```md
+ * # Title
+ *
+ * Text
+ * ```
+ *
+ * We will get the offset value to be at 11.
  *
  * @param {Editor} editor The rich editor
  * @param {string} markdown The knot's Markdown, as Plain mode shows it

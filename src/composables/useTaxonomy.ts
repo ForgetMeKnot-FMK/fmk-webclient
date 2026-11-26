@@ -2,12 +2,27 @@ import { KNOT_COLORS } from "@/lib/FMK/colors";
 import type { KnotCategory, KnotLabel } from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
 import { useUserAttributesStore } from "@/stores/userAttributes";
-import { v4 as uuidv4 } from "uuid"; // crypto.randomUUID is missing on plain-HTTP pages
+import { v4 as uuidv4 } from "uuid";
 import { computed } from "vue";
+/**
+ **************************************************************************************************
+ ***************************************** Knot Taxonomy ******************************************
+ **************************************************************************************************
+ *
+ * This file deals with the categorization, labeling, and tagging of knots.
+ * Mainly containing some CRUD utilities and related helper functions.
+ */
 
 export type Label = KnotLabel & { id: string };
-// A category in tree order: `depth` 0 is a top-level one (`parentId` null); `path` has the
-// names from the top
+
+/**
+ * A Category entry in tree order.
+ *
+ * Here, `depth` refers to the depth of this entry in the tree. It is `0` when
+ * it's the top-level (parent) category. In such a case the `parentId` will be `null`.
+ *
+ * The `path` is the list of categories from the top-level category to the current one.
+ */
 export type CategoryEntry = {
   id: string;
   name: string;
@@ -19,26 +34,48 @@ export type CategoryEntry = {
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
 
-// Swatch class for a label color (null: none)
-export const swatchOf = (color: string | null) =>
+/**
+ * Gets the swatch class from the knot card color.
+ *
+ * @param {string | null} color The knot card color
+ * @returns {string | null} The swatch class, `null` when we have no color.
+ */
+export const swatchOf = (color: string | null): string | null =>
   KNOT_COLORS.find((c) => c.name === color)?.swatch ?? null;
 
-// A change that can't be made (a name in use, a category moved under itself); its message is
-// for the user
+/**
+ * An error that occurs when making invalid changes.
+ *
+ * For example, an already-in-use name, a category moved to be under itself, etc.
+ */
 export class TaxonomyError extends Error {}
 
-// A tag as typed: no "#" in front, no outer spaces
-export const cleanTag = (tag: string) => tag.trim().replace(/^#+/, "").trim();
+/**
+ * Cleans a tag so that it has no extra characters (e.g. "#") or whitespace around it.
+ *
+ * @param {string} tag A tag string to be cleaned
+ * @returns {string} The cleaned tag
+ */
+export const cleanTag = (tag: string): string => tag.trim().replace(/^#+/, "").trim();
 
 /**
- * Finds or adds the categories of a path, top one first, in `all` (changed in
- * place).
+ * Finds or adds the current category from a given path,
+ * within a provided map of all categories.
  *
- * Example: with Life saved, ["Life", "Garden"] adds Garden under Life.
+ * The current category refers to the last category in the path, and if it does not
+ * exist in the record, it adds it to the category tree.
  *
- * @param {Record<string, KnotCategory>} all The categories, by id
- * @param {string[]} names Category names, from the top
- * @returns {{ id: string | null, added: boolean }} The last category's id, and whether
+ * Example:
+ *
+ * with only the categoy "Life" saved,
+ *
+ * The path ["Life", "Garden"]
+ *
+ * will add the category "Garden" under the category "Life".
+ *
+ * @param {Record<string, KnotCategory>} all The categories, by ID
+ * @param {string[]} names Category names, top-first
+ * @returns {{ id: string | null, added: boolean }} The last category's ID, and whether
  *   anything was added
  */
 export function addPath(all: Record<string, KnotCategory>, names: string[]) {
@@ -61,12 +98,13 @@ export function addPath(all: Record<string, KnotCategory>, names: string[]) {
 
 /**
  * The user's labels, categories and tags, for showing and picking them on cards,
- * in pickers and in the sidebar. Labels and categories come from the user
- * attributes; tags come from the knots.
+ * in pickers and in the sidebar.
  *
- * @returns The label list, the category tree (as a list), tags in use, lookups
- *   (`labelsOf`, `categoryPath`, `withSubcategories`) and `createLabel` /
- *   `createCategory`
+ * Information about labels and categories are from the user attributes.
+ *
+ * Tags, and which labels/categories are added on a knot, are from the knot attributes.
+ *
+ * @returns The label list, the category tree (as a list), tags in use, lookup functions
  */
 export function useTaxonomy() {
   const userAttributes = useUserAttributesStore();
@@ -80,15 +118,7 @@ export function useTaxonomy() {
   );
 
   /**
-   * All categories as one list, in tree order.
-   *
-   * 1. Start with the top-level categories (no parent, or a parent that no
-   *    longer exists), sorted by `order`, then by name.
-   * 2. After each category, list its children the same way, one level deeper.
-   * 3. A category is listed once, so a loop in the parents can't hang this.
-   *
-   * Example: Life (Food, Travel) and Reading give
-   * Life, Life / Food, Life / Travel, Reading.
+   * All categories as a single list, depth-first in pre-order.
    */
   const categories = computed((): CategoryEntry[] => {
     const all = registry.value.categories;
@@ -112,14 +142,17 @@ export function useTaxonomy() {
     return out;
   });
 
-  // The labels a knot has, by name; ids of deleted labels are skipped
-  const labelsOf = (ids: string[]) => labels.value.filter((l) => ids.includes(l.id));
+  /**
+   * Gets labels by IDs.
+   *
+   * @param ids Label IDs
+   * @returns {Label[]} The label entries, excluding the deleted ones
+   */
+  const labelsOf = (ids: string[]): Label[] => labels.value.filter((l) => ids.includes(l.id));
 
-  // Names from the top category down to this one; empty when it doesn't exist (any more)
   const categoryPath = (id: string | null) =>
     (id && categories.value.find((c) => c.id === id)?.path) || [];
 
-  // The category and all categories under it (ids)
   function withSubcategories(id: string) {
     const all = categories.value;
     const i = all.findIndex((c) => c.id === id);
@@ -128,20 +161,20 @@ export function useTaxonomy() {
     return all.slice(i, end < 0 ? undefined : end).map((c) => c.id);
   }
 
-  // Every tag in use, for suggestions
   const allTags = computed(() =>
     [...new Set(knots.cards.flatMap((c) => c.tags))].sort((a, b) => a.localeCompare(b)),
   );
 
   /**
-   * Adds a label, or finds one with the same name (ignoring case). A new label is
-   * saved in the user attributes.
+   * Finds or adds a label by name (case-insensitive).
    *
-   * @param {string} name The label's name, as typed
-   * @returns {Promise<string>} The label's id
-   * @throws {Error} If saving fails
+   * For a new label, it is saved in the user attributes as well.
+   *
+   * @param {string} name The label's name
+   * @returns {Promise<string>} The new or existing label's ID
+   * @throws {Error} Thrown when the label could not be saved
    */
-  async function createLabel(name: string) {
+  async function createLabel(name: string): Promise<string> {
     const existing = labels.value.find((l) => same(l.name, name));
     if (existing) return existing.id;
     const id = uuidv4();
@@ -152,45 +185,45 @@ export function useTaxonomy() {
   }
 
   /**
-   * Adds a category from a path like "Life / Garden"; returns the id of the last
-   * one.
+   * Finds the current category ID from a given path string (e.g. "life/garden").
    *
-   * 1. Split the path at "/". Empty parts are skipped.
-   * 2. For each part, use the category with that name (ignoring case) under the
-   *    one before. If there is none, add it as that one's last child.
-   * 3. Save only if something was added.
+   * If the category did not exist, it is added using `addPath`. Otherwise it
+   * only finds and returns the existing category ID.
    *
-   * Example: with Life (Food) saved, "life/garden" adds Garden under Life and
-   * returns its id. "Life" alone just returns Life's id, and saves nothing.
+   * The "current" category is the last one in the path string, which is "/" separated.
    *
-   * @param {string} path Category names from the top, split by "/" (e.g. "Life / Garden")
-   * @returns {Promise<string | null>} The last category's id, or null for an empty path
+   * @param {string} path Category names, top-first, "/" separated
+   * @returns {Promise<string | null>} The last category's ID, `null` for an empty path
    */
-  async function createCategory(path: string) {
+  async function createCategory(path: string): Promise<string | null> {
     const names = path
       .split("/")
       .map((n) => n.trim())
       .filter(Boolean);
+
     if (!names.length) return null;
+
     const known = addPath(JSON.parse(JSON.stringify(registry.value.categories)), names);
     if (!known.added) return known.id;
     let id: string | null = null;
-    // Runs again on newer data if another device saved first (see userAttributes.update)
+
+    /* In case another device has saved first, we need to run again on the newer revision */
     await userAttributes.update((d) => {
       id = addPath(d.knots.categories, names).id;
     });
+
     return id as string | null;
   }
 
   /**
-   * Renames a label. Its knots keep it (they point to it by id).
+   * Renames an existing label.
    *
-   * @param {string} id The label's id
-   * @param {string} name The new name, as typed
+   * @param {string} id The existing label's ID
+   * @param {string} name The new label name
    * @returns {Promise<void>} Resolves once saved
-   * @throws {TaxonomyError} If the name is empty, or another label has it (ignoring case)
+   * @throws {TaxonomyError} If the name is empty, or in-use
    */
-  async function renameLabel(id: string, name: string) {
+  async function renameLabel(id: string, name: string): Promise<void> {
     name = name.trim();
     if (!name) throw new TaxonomyError("A ribbon needs a name.");
     if (labels.value.some((l) => l.id !== id && same(l.name, name)))
@@ -200,62 +233,83 @@ export function useTaxonomy() {
     });
   }
 
-  // A label's color (null: none); it only colors the label's chip
+  /**
+   * Colors the chip of the label with the given ID.
+   *
+   * @param {string} id The label ID
+   * @param {string | null} color The color to use on the label chip, `null` for no color
+   */
   async function recolorLabel(id: string, color: string | null) {
     await userAttributes.update((d) => {
       if (d.knots.labels[id]) d.knots.labels[id].color = color;
     });
   }
 
-  // Knots keep the id of a deleted label, which is then skipped (see `labelsOf`)
+  /**
+   * Deletes the label from the user attributes.
+   *
+   * Knots can still reference the deleted ID, which would get skipped.
+   *
+   * @param {string} id The label ID
+   */
   async function deleteLabel(id: string) {
     await userAttributes.update((d) => {
       delete d.knots.labels[id];
     });
   }
 
-  // Another category under the same parent has this name (ignoring case)
-  const nameTaken = (id: string, parentId: string | null, name: string) =>
+  /**
+   * Checks if another category under the same parent already uses a name
+   * (case-insensitive).
+   *
+   * @param {string} id The category ID
+   * @param {string} parentId The parent category ID
+   * @param {string} name The name to check if it's in-use
+   * @returns {boolean} Whether the name is in-use
+   */
+  const nameTaken = (id: string, parentId: string | null, name: string): boolean =>
     categories.value.some((c) => c.id !== id && c.parentId === parentId && same(c.name, name));
 
   /**
-   * Renames a category.
+   * Renames a category within the user attributes.
    *
-   * @param {string} id The category's id
-   * @param {string} name The new name, as typed ("/" isn't allowed: it nests)
+   * @param {string} id The category ID
+   * @param {string} name The new name
    * @returns {Promise<void>} Resolves once saved
-   * @throws {TaxonomyError} If the name is empty, has a "/", or is taken next to it
+   * @throws {TaxonomyError} Thrown if the name is empty, has a "/",
+   *                         or a sibling category has the same name
    */
-  async function renameCategory(id: string, name: string) {
+  async function renameCategory(id: string, name: string): Promise<void> {
     name = name.trim();
     const parentId = categories.value.find((c) => c.id === id)?.parentId ?? null;
     if (!name) throw new TaxonomyError("A basket needs a name.");
     if (name.includes("/")) throw new TaxonomyError("A basket's name can't have a /.");
-    if (nameTaken(id, parentId, name)) throw new TaxonomyError(`There is already a "${name}" there.`);
+    if (nameTaken(id, parentId, name))
+      throw new TaxonomyError(`There is already a "${name}" there.`);
     await userAttributes.update((d) => {
       if (d.knots.categories[id]) d.knots.categories[id].name = name;
     });
   }
 
   /**
-   * Moves a category (with everything under it) under another one, or to the
-   * top. It goes last among its new siblings.
+   * Moves a category (along with all its subcategories) under another category,
+   * or to the top-level.
    *
-   * Example: moving Garden (under Life) to the top makes "Garden" a top-level
-   * category; its knots stay in it.
+   * It is appended among its new siblings.
    *
-   * @param {string} id The category's id
-   * @param {string | null} parentId Its new parent; null for the top
+   * @param {string} id The category ID
+   * @param {string | null} parentId Its new parent, `null` for the top-level, i.e. no parent.
    * @returns {Promise<void>} Resolves once saved
    * @throws {TaxonomyError} If the parent is the category itself or under it, or a
-   *   category there has the same name
+   *                         sibling category in its new position has the same name
    */
-  async function moveCategory(id: string, parentId: string | null) {
+  async function moveCategory(id: string, parentId: string | null): Promise<void> {
     const c = categories.value.find((e) => e.id === id);
     if (!c || c.parentId === parentId) return;
     if (parentId && withSubcategories(id).includes(parentId))
       throw new TaxonomyError("A basket can't go inside itself.");
-    if (nameTaken(id, parentId, c.name)) throw new TaxonomyError(`There is already a "${c.name}" there.`);
+    if (nameTaken(id, parentId, c.name))
+      throw new TaxonomyError(`There is already a "${c.name}" there.`);
     await userAttributes.update((d) => {
       const all = d.knots.categories;
       if (!all[id]) return;
@@ -265,13 +319,16 @@ export function useTaxonomy() {
   }
 
   /**
-   * Deletes a category. The categories under it move up to its parent. Its own
-   * knots keep its id, so they show as uncategorized.
+   * Deletes a category by ID.
+   *
+   * Its subcategories will move up to its parent.
+   * Its own knots can still reference its ID, which is not a valid category anymore.
+   * In such a case, the knots will show as uncategorized.
    *
    * @param {string} id The category's id
    * @returns {Promise<void>} Resolves once saved
    */
-  async function deleteCategory(id: string) {
+  async function deleteCategory(id: string): Promise<void> {
     await userAttributes.update((d) => {
       const all = d.knots.categories;
       const gone = all[id];

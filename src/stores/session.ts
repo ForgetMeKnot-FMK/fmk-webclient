@@ -6,11 +6,12 @@ import { computed, ref, shallowRef } from "vue";
 
 const SESSION_COOKIE = "session";
 const MASTER_KEY = "masterKey";
-// Tabs hand the master key to new tabs over this channel (without "Remember me")
+
+/* Already-open browser tabs will talk to new tabs to share the master key over a channel */
 const KEY_CHANNEL = "fmk-session";
 const KEY_WAIT_MS = 500;
-// Secure (sent over HTTPS only) whenever the app itself is on HTTPS. Over plain HTTP (the dev
-// server on a LAN address, e2e tests) a Secure cookie couldn't be set at all
+
+/* Cookies are secure when using HTTPS, but not on plain HTTP (local dev server and e2e tests) */
 const COOKIE_OPTIONS = {
   path: "/",
   secure: window.location.protocol === "https:",
@@ -18,31 +19,38 @@ const COOKIE_OPTIONS = {
 } as const;
 
 export const useSessionStore = defineStore("session", () => {
-  // Requires `await sodium.ready` before the store is used (see main.ts)
-
   const cookies = useCookies([SESSION_COOKIE]);
 
-  // --- Session token: plaintext in a cookie (JS-readable anyway, since it's sent as a Bearer header) ---
+  /**
+   * Session ID/token
+   *
+   * Plaintext in a cookie, to be sent as a Bearer header.
+   * We either initialize it to the value found in the cookies, or to `null` if not found.
+   */
   const sessionId = ref<string | null>(cookies.get<string | undefined>(SESSION_COOKIE) ?? null);
 
   /**
    * Stores the session token in the `session` cookie.
    *
    * With "Remember me" the cookie lasts a month, like the server's session.
-   * Without it, it has no expiry, so it ends when the browser closes (the
-   * server's session ends after a day).
+   * Without it:
+   * + It has no expiry on the client, so it ends when the browser closes.
+   * + Also on the server's side, the session ends after a day.
    *
-   * The token must be encoded as URL-safe base64 without padding. The server hashed
-   * that form, so any other form makes every request fail with 401.
+   * Note: The token is passed in raw here, it's then encoded in URL-safe base64 without padding.
    *
    * @param {Uint8Array} token The session id, from the login answer
-   * @param {boolean} remember "Remember me" was ticked
+   * @param {boolean} remember "Remember me" was ticked (on the login form)
    */
   function setSession(token: Uint8Array, remember: boolean) {
-    // MUST use the same base64 variant the server hashed at creation:
-    // server did base64.RawURLEncoding (URL-safe, NO padding) → use URLSAFE_NO_PADDING here,
-    // or the sha256(tokenHash) lookup will never match and every request 401s.
-    const id = b64enc_urlsafe(token /* URLSAFE_NO_PADDING */);
+    /**
+     * Notes:
+     * + Base64 variant MUST match the server's base64 variant hashed during session creation
+     * + If not, the client will get 401 errors, as we would end up comparing different hashes
+     * + So we use base64.RawURLEncoding (URL-safe, NO padding) here to match the server
+     */
+
+    const id = b64enc_urlsafe(token);
     const expires = new Date();
     expires.setMonth(expires.getMonth() + 1);
     cookies.set(SESSION_COOKIE, id, { ...COOKIE_OPTIONS, ...(remember && { expires }) });
@@ -54,8 +62,17 @@ export const useSessionStore = defineStore("session", () => {
     sessionId.value = null;
   }
 
-  // --- masterKey: base64 in localStorage ("Remember me") or sessionStorage (this tab only),
-  // decoded bytes in memory. Storage that can't be used (blocked) leaves it in memory only ---
+  /**
+   * Fetches the stored `masterKey`, `null` if not set
+   *
+   * The master key can be stored, in base64 encoded form, either:
+   * + in localStorage (when "Remember me" was set), or
+   * + in sessionStorage (this tab only, i.e. when "Remember me" was not set)
+   *
+   * Notes:
+   * + The masterKey bytes in memory are in decoded form
+   * + If the storage was blocked, we use only the memory, and neither of the above options
+   */
   const stored = (area: () => Storage) => {
     try {
       return area().getItem(MASTER_KEY);
@@ -68,7 +85,10 @@ export const useSessionStore = defineStore("session", () => {
       if (value === null) area().removeItem(MASTER_KEY);
       else area().setItem(MASTER_KEY, value);
     } catch {
-      // Blocked storage: the key stays in memory, for this page only
+      /**
+       * If we reached here, it means storage was blocked
+       * When this happens, the key will remain in memory, for this page only
+       */
     }
   };
   const local = () => localStorage;
@@ -77,8 +97,12 @@ export const useSessionStore = defineStore("session", () => {
   const masterKey = shallowRef<Uint8Array | null>(initialKey ? b64dec(initialKey) : null);
 
   /**
-   * Keeps the master key: on the device with "Remember me", for this tab only
-   * without it (another tab can ask for it, see `restore`).
+   * Keep the master key
+   *
+   * Notes:
+   * + The master key is kept on-device if "Remember me" is set
+   * + It's kept for this tab only if not
+   * + In whichever storage the key was written, it's removed on the other one
    *
    * @param {Uint8Array} key The master key
    * @param {boolean} remember "Remember me" was ticked
@@ -89,42 +113,66 @@ export const useSessionStore = defineStore("session", () => {
     write(remember ? tab : local, null);
   }
 
+  /**
+   * Clears the master key across all of the following:
+   * + Local refs
+   * + localStorage
+   * + sessionStorage
+   */
   function clearMasterKey() {
     masterKey.value = null;
     write(local, null);
     write(tab, null);
   }
 
-  // Another tab logged in or out with "Remember me": follow it
+  /**
+   * When another tab has logged in or out with "Remember me", we follow that.
+   *
+   * Notes:
+   * + This event listener will fire on changes done to the key in localStorage (on other tabs)
+   * + If a tab has its own sessionStorage copy of the key, it's not affected when the key is removed
+   *   from localStorage
+   */
   useEventListener(window, "storage", (e) => {
     if (e.key !== MASTER_KEY || e.storageArea !== localStorage) return;
     masterKey.value = e.newValue ? b64dec(e.newValue) : stored(tab) ? masterKey.value : null;
   });
 
-  // --- Without "Remember me", each tab keeps the key in its own sessionStorage. A new tab
-  // asks the open ones for it (same origin only) ---
+  /**
+   * When we do not have "Remember me" set, each tab keeps the key in its own sessionStorage.
+   * Whenever a new tab opens, it asks the existing tabs for the key (see `restore`).
+   *
+   * Note: "Remember me" tabs answer the request too, as they also have it in memory.
+   */
   const channel = "BroadcastChannel" in window ? new BroadcastChannel(KEY_CHANNEL) : null;
   channel?.addEventListener("message", (e: MessageEvent) => {
-    if (e.data?.type !== "need-key" || !masterKey.value || e.data.session !== sessionId.value) return;
+    if (e.data?.type !== "need-key" || !masterKey.value || e.data.session !== sessionId.value)
+      return;
     channel.postMessage({ type: "key", session: sessionId.value, key: b64enc(masterKey.value) });
   });
 
   /**
-   * Run before the app starts. With a session cookie but no master key (a new
-   * tab, logged in without "Remember me"), asks the open tabs for the key.
+   * Must run before the app starts.
    *
-   * 1. Nothing to do with no session, or with the key at hand.
-   * 2. Ask the other tabs (BroadcastChannel). One with the same session sends
-   *    its key, which this tab keeps in its own sessionStorage.
-   * 3. No answer within half a second: no tab has the key, so the session is
-   *    of no use here. Forget it: the user logs in again.
+   * With a session cookie but no master key, a fresh tab asks existing tabs for the key.
    *
-   * Example: logged in without "Remember me", the user opens a knot in a new
-   * tab. That tab gets the key from the first one and opens without a login.
+   * Steps:
+   * + If there is no session, or if the current tab already has the key, it does nothing
+   * + If the browser does not have a BroadcastChannel, the session is cleared
+   * + Otherwise, ask other tabs via a BroadcastChannel for the key
+   * + If the other tabs are on the same session, they send a key back here
+   * + If no answer is received within half a second, it means no tab has the key
+   * + If a key is found, it is stored in the current tab's sessionStorage
+   * + If not, the session is of no use here, and the user must log in again
+   *
+   * Example case:
+   * 1. User logged in without "Remember me"
+   * 2. User opens a knot in a new tab
+   * 3. That tab gets the key from the first one, and the new tab does not ask for a login
    *
    * @returns {Promise<void>} Resolves when this tab has the key, or has given up on it
    */
-  async function restore() {
+  async function restore(): Promise<void> {
     if (!sessionId.value || masterKey.value) return;
     const key = await new Promise<string | null>((resolve) => {
       if (!channel) return resolve(null);
@@ -143,7 +191,7 @@ export const useSessionStore = defineStore("session", () => {
     else clearSession();
   }
 
-  // --- Helpers ---
+  /* Helper functions */
   const isLoggedIn = computed(() => !!sessionId.value);
   const authHeaders = computed(
     (): Record<string, string> =>
@@ -151,21 +199,32 @@ export const useSessionStore = defineStore("session", () => {
   );
 
   /**
-   * The server rejected a session token (401). Ends the session, unless a newer
-   * one is already in use. The master key stays, so changes waiting to be sent
-   * can still go out after the same user logs in again (see LoginView).
+   * When the server rejected a session token (401), ends the session,
+   * unless a newer one is already in use.
    *
-   * 1. A token that is no longer ours (an answer that came in late): nothing to do.
-   * 2. The cookie has a newer token (another tab logged in again): use it.
-   * 3. Otherwise forget the token.
+   * This does NOT clear out the masterKey, as the device may have stored edits locally,
+   * which need to be sent to the server on the next login.
    *
-   * Example: tab B logs in again. The server drops tab A's session. Tab A's next
-   * save gets a 401, and tab A takes B's token from the cookie.
+   * The old session is replaced only if it's the same user, browser, and IP
+   *
+   * Notes:
+   * 1. If the rejected header is missing,
+   *    or is not the one in use now (stale token),
+   *    then we do nothing here.
+   * 2. If the cookie has a newer token (another tab logged in again), we use that one.
+   * 3. Otherwise, we can forget the token.
+   *
+   * Example case:
+   * + Tab A and Tab B are two tabs, where Tab A has already logged in
+   * + Tab B logs in again
+   * + The server will drop tab A's session
+   * + Tab A's next "save" request will get a 401 error response from the API
+   * + Tab A will take Tab B's token from the cookie
    *
    * @param {string | undefined} rejected The Bearer header the server rejected
    * @returns {boolean} True if the session ended (the user must log in again)
    */
-  function expire(rejected: string | undefined) {
+  function expire(rejected: string | undefined): boolean {
     if (!rejected || rejected !== authHeaders.value.Authorization) return false;
     const latest = cookies.get<string | undefined>(SESSION_COOKIE);
     if (latest && latest !== sessionId.value) {
@@ -176,6 +235,13 @@ export const useSessionStore = defineStore("session", () => {
     return true;
   }
 
+  /**
+   * Logs out of the current session
+   *
+   * Steps:
+   * + On the cookies, clear the session token
+   * + Across local refs, localStorage, and sessionStorage, clear the master key
+   */
   function logout() {
     clearSession();
     clearMasterKey();

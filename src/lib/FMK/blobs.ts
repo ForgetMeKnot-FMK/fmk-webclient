@@ -6,12 +6,12 @@ import { b64enc, open, seal } from "./crypto";
  *
  * The data bytes of a blob are arranged as 64 KiB chunks, where:
  *
- * - A stream encryption scheme is used, i.e. libsodium's secretstream (XChaCha20-Poly1305)
- * - There is one header of 24-bytes at the start of the blob (header contains the IV)
- * - There are N chunks, each of 64 KiB length, placed back-to-back
- * - The last chunk may have >= 0 and <= 64 K bytes, in which case its NOT padded
- * - A chunk can have 0 bytes only if the blob is empty
- * - Each chunk also needs 17 extra bytes, among which there are:
+ * + A stream encryption scheme is used, i.e. libsodium's secretstream (XChaCha20-Poly1305)
+ * + There is one header of 24-bytes at the start of the blob (header contains the IV)
+ * + There are N chunks, each of 64 KiB length, placed back-to-back
+ * + The last chunk may have >= 0 and <= 64 K bytes, in which case its NOT padded
+ * + A chunk can have 0 bytes only if the blob is empty
+ * + Each chunk also needs 17 extra bytes, among which there are:
  *    - 1 tag byte (`0` for non-final chunks, `TAG_FINAL` for the final chunk)
  *    - 16 MAC bytes (for authentication, decryption will exit early if this auth fails!)
  *
@@ -19,14 +19,27 @@ import { b64enc, open, seal } from "./crypto";
  * the user's master key with an `ad` value of "blob_key", before sending it to the server
  *
  * Notes:
- * - The server should only see the wrapped key and the encrypted blob
- * - The wrapping IV is separate from the IV in the blob header
- *
+ * + The server should only see the wrapped key and the encrypted blob
+ * + The wrapping IV is separate from the IV in the blob header
  */
 
 const CHUNK_SIZE_BYTES = 64 * 1024;
 const HEADER = 24; // crypto_secretstream_xchacha20poly1305_HEADERBYTES
 const EXTRA = 17; // crypto_secretstream_xchacha20poly1305_ABYTES
+
+/**
+ * Takes the size in bytes (e.g. file size), and returns what the size
+ * of the encrypted bytes will be, if it was a blob.
+ *
+ * It is the header, the plain bytes, and 17 extra bytes per chunk (at least one chunk).
+ *
+ * Example: 200,000 bytes give 24 + 200,000 + 4 × 17 = 200,092 bytes.
+ *
+ * @param {number} n The plain size in bytes
+ * @returns {number} The encrypted size in bytes
+ */
+export const encryptedBlobSize = (n: number): number =>
+  HEADER + n + EXTRA * Math.max(1, Math.ceil(n / CHUNK_SIZE_BYTES));
 
 /**
  * Encrypts a blob with a new random key.

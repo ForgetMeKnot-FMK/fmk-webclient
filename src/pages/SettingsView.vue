@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import KnotLoader from "@/components/KnotLoader.vue";
 import AuthProgress from "@/components/AuthProgress.vue";
+import KnotLoader from "@/components/KnotLoader.vue";
 import { api, changePassword, type AuthStep, type PasswordChangeError } from "@/lib/FMK/api";
-import { useSessionStore } from "@/stores/session";
 import { useKnotsStore } from "@/stores/knots";
 import { useProfileStore } from "@/stores/profile";
+import { useSessionStore } from "@/stores/session";
 import { useSyncStore } from "@/stores/sync";
 import { useToastsStore } from "@/stores/toasts";
 import { useUserAttributesStore } from "@/stores/userAttributes";
@@ -12,21 +12,19 @@ import { Icon } from "@iconify/vue/offline";
 import { formatTimeAgo } from "@vueuse/core";
 import { computed, onMounted, ref, useTemplateRef } from "vue";
 
-// --- Profile ---
 const profile = useProfileStore();
 const knots = useKnotsStore();
 const userAttributes = useUserAttributesStore();
 const joined = computed(() =>
   profile.profile ? new Date(profile.profile.created_at).toLocaleDateString() : "",
 );
-// Counts from the synced index (the knots and the user attributes)
+
 const counts = computed(() => [
   { label: "Knots tied", value: knots.cards.length },
   { label: "Ribbons", value: Object.keys(userAttributes.data.knots.labels).length },
   { label: "Baskets", value: Object.keys(userAttributes.data.knots.categories).length },
 ]);
 
-// --- Sessions (GET /sessions): where the account is logged in ---
 type SessionInfo = {
   id: string;
   device_label: string | null;
@@ -38,22 +36,24 @@ type SessionInfo = {
   current: boolean;
 };
 const sessions = ref<SessionInfo[] | null>(null);
-// Only when the sessions couldn't load: failed actions show a toast
+
 const error = ref("");
 const toasts = useToastsStore();
 const current = computed(() => (sessions.value ?? []).find((s) => s.current) ?? null);
 const others = computed(() => (sessions.value ?? []).filter((s) => !s.current));
-// This device first, then the others (most recently used first, as the server sends them)
+
 const ordered = computed(() => [...(current.value ? [current.value] : []), ...others.value]);
+
 const deviceIcon = (s: SessionInfo) =>
   /mobile|phone/i.test(s.device_label ?? "")
     ? "lucide:smartphone"
     : /tablet/i.test(s.device_label ?? "")
       ? "lucide:tablet"
       : "lucide:monitor";
+
 const describe = (s: SessionInfo) =>
   [s.browser, s.os].filter(Boolean).join(" on ") || s.device_label || "Unknown device";
-// One short line under the name; the details (IP, when it logged in) are in the row's tooltip
+
 const activity = (s: SessionInfo) =>
   s.current ? "This device" : `Active ${formatTimeAgo(new Date(s.last_used_at))}`;
 const details = (s: SessionInfo) =>
@@ -71,15 +71,14 @@ async function loadSessions() {
 onMounted(() => {
   profile.load();
   void loadSessions();
-  // The counts need the index: up to date, as on the index page
+  /* The counts need the index up to date */
   useSyncStore()
     .pull()
-    .catch(() => {});
+    .catch(() => { });
 });
 
 /**
- * Logs out another device: its session ends on the server, so the key cached
- * on that device can no longer reach the account.
+ * Logs out of another device.
  *
  * @param {SessionInfo} s The session to end
  */
@@ -92,7 +91,6 @@ async function endSession(s: SessionInfo) {
   }
 }
 
-// Logging out one device asks first too (its dialog names it)
 const confirmOne = useTemplateRef<HTMLDialogElement>("confirmOne");
 const pending = ref<SessionInfo | null>(null);
 function askEndSession(s: SessionInfo) {
@@ -110,18 +108,19 @@ async function endOtherSessions() {
   }
 }
 
-// --- Password: a new one, the master key wrapped again (see `changePassword`) ---
+/* Password change */
 const session = useSessionStore();
 const pw = ref({ current: "", next: "", confirm: "" });
-// The step it is on, while it works (AuthProgress); null when idle
+
 const pwStep = ref<AuthStep | null>(null);
 const pwResult = ref<{ ok: boolean; text: string } | null>(null);
 
 /**
- * Changes the password, after checking the two new ones match. The other devices are logged
- * out by the server, so the sessions are loaded again.
+ * Changes the password after input validation.
  *
- * @returns {Promise<void>} Resolves once done (the result shows in the form)
+ * The other devices are logged out by the server, so the sessions need to be loaded again.
+ *
+ * @returns {Promise<void>} Resolves once done
  */
 async function submitPassword() {
   pwResult.value = null;
@@ -193,35 +192,23 @@ async function submitPassword() {
         <div class="card-body gap-2">
           <div class="flex items-center justify-between gap-2">
             <h2 class="card-title">Sessions</h2>
-            <button
-              v-if="others.length"
-              class="btn btn-ghost btn-sm hover:bg-error hover:text-error-content"
-              @click="confirmAll?.showModal()"
-            >
+            <button v-if="others.length" class="btn btn-ghost btn-sm hover:bg-error hover:text-error-content"
+              @click="confirmAll?.showModal()">
               Log out all others
             </button>
           </div>
           <div v-if="error" role="alert" class="alert alert-error text-sm">{{ error }}</div>
           <KnotLoader v-else-if="!sessions" class="text-base-content" />
-          <!-- One line under each name; the details are in the tooltip -->
           <ul v-else class="list">
-            <li
-              v-for="s in ordered"
-              :key="s.id"
-              class="list-row items-center px-0 py-2"
-              :title="details(s)"
-              data-session
-            >
+            <li v-for="s in ordered" :key="s.id" class="list-row items-center px-0 py-2" :title="details(s)"
+              data-session>
               <Icon :icon="deviceIcon(s)" class="size-5 opacity-70" />
               <div class="min-w-0">
                 <p class="truncate">{{ describe(s) }}</p>
                 <p class="truncate text-xs text-soft">{{ activity(s) }}</p>
               </div>
-              <button
-                v-if="!s.current"
-                class="btn btn-ghost btn-sm hover:bg-error hover:text-error-content"
-                @click="askEndSession(s)"
-              >
+              <button v-if="!s.current" class="btn btn-ghost btn-sm hover:bg-error hover:text-error-content"
+                @click="askEndSession(s)">
                 Log out
               </button>
             </li>
@@ -238,56 +225,25 @@ async function submitPassword() {
             </p>
           </div>
           <!-- For password managers: the account the new password belongs to -->
-          <input
-            type="text"
-            name="username"
-            autocomplete="username"
-            :value="profile.profile?.username ?? ''"
-            class="hidden"
-            readonly
-          />
+          <input type="text" name="username" autocomplete="username" :value="profile.profile?.username ?? ''"
+            class="hidden" readonly />
           <fieldset class="fieldset max-w-sm" :disabled="!!pwStep">
             <label class="label text-soft" for="current-password">Current password</label>
-            <input
-              id="current-password"
-              v-model="pw.current"
-              type="password"
-              autocomplete="current-password"
-              class="input w-full"
-              required
-            />
+            <input id="current-password" v-model="pw.current" type="password" autocomplete="current-password"
+              class="input w-full" required />
             <label class="label text-soft mt-2" for="new-password">New password</label>
-            <input
-              id="new-password"
-              v-model="pw.next"
-              type="password"
-              autocomplete="new-password"
-              class="input validator w-full"
-              required
-              minlength="8"
-              pattern="(?=.*\d)(?=.*[a-z]).{8,}"
-              title="At least 8 characters, including a number and a lowercase letter"
-            />
+            <input id="new-password" v-model="pw.next" type="password" autocomplete="new-password"
+              class="input validator w-full" required minlength="8" pattern="(?=.*\d)(?=.*[a-z]).{8,}"
+              title="At least 8 characters, including a number and a lowercase letter" />
             <p class="validator-hint hidden text-soft">
               At least 8 characters, including a number and a lowercase letter
             </p>
             <label class="label text-soft mt-2" for="confirm-password">Repeat the new password</label>
-            <input
-              id="confirm-password"
-              v-model="pw.confirm"
-              type="password"
-              autocomplete="new-password"
-              class="input w-full"
-              required
-            />
+            <input id="confirm-password" v-model="pw.confirm" type="password" autocomplete="new-password"
+              class="input w-full" required />
           </fieldset>
-          <div
-            v-if="pwResult"
-            role="alert"
-            class="alert text-sm"
-            :class="pwResult.ok ? 'alert-success' : 'alert-error'"
-            data-password-result
-          >
+          <div v-if="pwResult" role="alert" class="alert text-sm" :class="pwResult.ok ? 'alert-success' : 'alert-error'"
+            data-password-result>
             {{ pwResult.text }}
           </div>
           <button type="submit" class="btn self-start" :disabled="!!pwStep || !profile.profile">

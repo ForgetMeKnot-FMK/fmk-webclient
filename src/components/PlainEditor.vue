@@ -36,15 +36,13 @@ import { vim } from "@replit/codemirror-vim";
 import { vscodeKeymap } from "@replit/codemirror-vscode-keymap";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
-// cursor: where the cursor starts (an offset in the text), so switching modes keeps its place
-// readOnly: shown, but not editable (another tab edits the knot, or a conflict waits)
 const props = defineProps<{ modelValue: string; cursor?: number; readOnly?: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 
 const el = ref<HTMLElement>();
 let view: EditorView | undefined;
 
-// Keybinding mode, swappable at runtime; remembered per device (settings store)
+/* Keybinding modes */
 const modes = { vscode: "VS Code", vim: "Vim" } as const;
 type Mode = keyof typeof modes;
 const settings = useSettingsStore();
@@ -60,8 +58,7 @@ watch(mode, (m) => {
   view?.focus();
 });
 
-// The gutter on the left (line numbers and fold markers), swappable at runtime like the keys.
-// Off: no gutter at all; remembered per device (settings store)
+/* Left-hand gutter (custom CM extension) */
 const gutter = new Compartment();
 const gutterFor = (on: boolean): Extension =>
   on ? [lineNumbers(), highlightActiveLineGutter(), foldGutter()] : [];
@@ -70,7 +67,7 @@ watch(
   (on) => view?.dispatch({ effects: gutter.reconfigure(gutterFor(on)) }),
 );
 
-// Read-only, switchable like the keys
+/* Read-only mode (custom CM extension) */
 const lock = new Compartment();
 const lockFor = (readOnly: boolean): Extension => [
   EditorState.readOnly.of(readOnly),
@@ -81,8 +78,7 @@ watch(
   (readOnly) => view?.dispatch({ effects: lock.reconfigure(lockFor(!!readOnly)) }),
 );
 
-// CodeMirror's `basicSetup`, without the gutter (in its own compartment above). Copied from
-// the `codemirror` package, as its docs suggest for changing the setup
+/* CodeMirror basic setup (excludes gutter). Copied from the package docs. */
 const setup: Extension = [
   highlightSpecialChars(),
   history(),
@@ -109,15 +105,14 @@ const setup: Extension = [
   ]),
 ];
 
-// Follow the active DaisyUI theme
+/* Use the DaisyUI theme */
 const theme = EditorView.theme({
   "&": {
-    height: "100%", // fills its box; the document scrolls inside (.cm-scroller)
+    height: "100%",
     backgroundColor: "var(--color-base-100)",
     color: "var(--text)",
     isolation: "isolate",
   },
-  // Same font as the rich editor: it's the same knot text
   ".cm-scroller": { fontFamily: "var(--font-sans)" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--color-base-content)" },
   ".cm-content": { caretColor: "var(--color-base-content)" },
@@ -144,14 +139,20 @@ onMounted(() => {
     doc: props.modelValue,
     parent: el.value,
     extensions: [
-      keybindings.of(keybindingsFor(mode.value)), // must come before the setup
+      /* Must happen before the setup! */
+      keybindings.of(keybindingsFor(mode.value)),
+
       lock.of(lockFor(!!props.readOnly)),
+
+      /* Gutter added here */
       gutter.of(gutterFor(settings.plainEditorLineNumbers)),
       setup,
       markdown(),
       EditorView.lineWrapping,
-      // Ignore bogus IME input (codemirror-vim + input method bug)
+
+      /* Fix for the bogus IME input (vim + input method bug) */
       EditorView.inputHandler.of((_view, _from, _to, text) => text.includes("\u0000")),
+
       theme,
       EditorView.updateListener.of(
         (u) => u.docChanged && emit("update:modelValue", u.state.doc.toString()),
@@ -160,11 +161,11 @@ onMounted(() => {
   });
   const anchor = Math.min(props.cursor ?? 0, view.state.doc.length);
   view.dispatch({ selection: { anchor }, scrollIntoView: true });
-  // Not on touch screens: focusing opens the on-screen keyboard over the text at once
+
   if (!window.matchMedia("(pointer: coarse)").matches) view.focus();
 });
 
-// Where the cursor is (an offset in the text), for switching back to Rich
+/* Cursor offset on changing into the rich editor */
 defineExpose({ cursor: () => view?.state.selection.main.head ?? 0 });
 
 onBeforeUnmount(() => view?.destroy());

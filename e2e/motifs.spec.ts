@@ -1,9 +1,9 @@
 import { editor, expect, newKnot, test } from "./fixtures";
 
-// Knots and thread in the UI (see docs/plans/knot-motifs.md)
+/* Knots and thread in the UI */
 
 test("141. the knot is the loader, sits in the logo (FMK on phones), and ropes run under headings", async ({ page, api }) => {
-  // While the index loads: the knot, not a spinner
+  /* While the index loads: the knot, not a spinner */
   api.indexDelayMs = 1_500;
   await page.goto("/knots");
   await expect(page.locator("main [data-knot-loader]")).toBeVisible();
@@ -18,12 +18,14 @@ test("141. the knot is the loader, sits in the logo (FMK on phones), and ropes r
   await newKnot(page, api, "Other one\nbody");
   await page.goto("/knots");
   const logo = page.locator(".app-nav a[href='/home']");
-  // The favicon's knot, in the theme's colors: the square follows a theme change
+
+  /* The favicon's knot, in the theme's colors: the square follows a theme change */
   const icon = logo.locator("[data-logo-icon]");
   await expect(icon).toBeVisible();
   const fill = () => icon.locator("rect").evaluate((r) => getComputedStyle(r).fill);
   const before = await fill();
-  // As the theme menu switches it (its radio), without saving it
+
+  /* As the theme menu switches it (its radio), without saving it */
   const theme = (t: string) =>
     page.evaluate((t) => {
       document.querySelector<HTMLInputElement>(`input.theme-controller[value=${t}]`)!.checked = true;
@@ -38,9 +40,11 @@ test("141. the knot is the loader, sits in the logo (FMK on phones), and ropes r
     await expect(page.locator("h2", { hasText: name }).locator("[data-rope-line]")).toBeVisible();
 
   await page.goto("/editor/k1");
-  await expect(page.locator(".knot-vt [data-rope-line]")).toBeVisible(); // under the toolbar
 
-  // Phones: the knot, then FMK
+  /* Under the toolbar */
+  await expect(page.locator(".knot-vt [data-rope-line]")).toBeVisible();
+
+  /* Phones: the knot, then FMK */
   await page.setViewportSize({ width: 360, height: 760 });
   const shown = () =>
     logo.locator(".logo > span").evaluateAll((parts) =>
@@ -75,7 +79,9 @@ test("144. a first save ties a knot in the status, and pinning shows a knot on t
   await page.keyboard.type("Knotted\nbody");
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page.locator("[data-tying]")).toBeVisible();
-  await expect(page.locator("[data-tying]")).toBeHidden({ timeout: 5_000 }); // then the status again
+
+  /* Then the status again */
+  await expect(page.locator("[data-tying]")).toBeHidden({ timeout: 5_000 });
   await expect(page.getByText(/^Tied /)).toBeVisible();
   await expect.poll(() => api.find("POST", "/knot").length).toBe(1);
 
@@ -83,7 +89,9 @@ test("144. a first save ties a knot in the status, and pinning shows a knot on t
   const pin = page.locator("button[title=Unpin]");
   await expect(pin.locator("[data-tied]")).toBeVisible();
   await expect(pin.locator("[data-tied]")).toBeHidden({ timeout: 3_000 });
-  await expect(pin.locator("svg")).toBeVisible(); // the pin icon again
+
+  /* The pin icon again */
+  await expect(pin.locator("svg")).toBeVisible();
 });
 
 test("145. with reduced motion, neither moment plays", async ({ page }) => {

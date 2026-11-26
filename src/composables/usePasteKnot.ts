@@ -4,18 +4,27 @@ import { useToastsStore } from "@/stores/toasts";
 import { useRouter } from "vue-router";
 
 /**
- * "Paste as knot" in the new-knot menus: a new knot from what the clipboard holds (text, a link
- * or an image). It opens in the editor as a share's Edit does (`/editor?type=shared`), and saves
- * like typing. A clipboard that can't be read, or is empty, shows a toast.
+ * The "Paste as knot" option in the knot creation menu.
  *
- * @returns {{ paste: () => Promise<void> }} Call `paste` from the menu entry's click
+ * If there is some content in the clipboard (e.g. text, link, or image), it will use that
+ * to create a new knot. The editor will work the same as how it would when we use the share
+ * menu (PWA).
+ *
+ * If the clipboard cannot be read, we show a toast.
+ *
+ * @returns {{ paste: () => Promise<void> }} Calls `paste` from the menu entry's click
  */
-export function usePasteKnot() {
+export function usePasteKnot(): { paste: () => Promise<void> } {
   const router = useRouter();
   const newKnot = useNewKnotStore();
   const toasts = useToastsStore();
 
-  async function paste() {
+  /**
+   * Reads from the clipboard and passes it to the editor via a "share" (`/editor?type=shared`).
+   *
+   * @returns {Promise<void>}
+   */
+  async function paste(): Promise<void> {
     try {
       newKnot.shared = await readClipboardKnot();
     } catch (e) {

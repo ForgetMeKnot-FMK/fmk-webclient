@@ -5,10 +5,13 @@ const SHOW_MS = 5_000;
 
 export type Toast = { id: number; message: string; kind: "error" | "info" };
 
-// Short messages in a corner of the screen (DaisyUI `toast`, shown by ToastHost in App.vue),
-// mostly for errors of actions: a change that couldn't be saved, a delete that failed... Errors
-// that leave a page with nothing to show (a list that couldn't load) stay in that page. `info`
-// is for news that needs no action
+/**
+ * Wrapper around DaisyUI's `toast`.
+ *
+ * Rendered by `ToastHost` in `App.vue`.
+ * This is mostly for showing error messages,
+ * but can be used for info messages too.
+ */
 export const useToastsStore = defineStore("toasts", () => {
   const toasts = ref<Toast[]>([]);
   let nextId = 1;
@@ -16,9 +19,9 @@ export const useToastsStore = defineStore("toasts", () => {
   const dismiss = (id: number) => (toasts.value = toasts.value.filter((t) => t.id !== id));
 
   /**
-   * Shows a message for 5 seconds (or until it is clicked away).
+   * Shows a message for 5 seconds (can be dismissed).
    *
-   * Example: `show("Couldn't save that change. It slipped loose.", "error")`.
+   * Example: `show("Coconut file removed.", "error")`.
    *
    * @param {string} message What happened, as one or two short sentences
    * @param {"error" | "info"} kind How it looks

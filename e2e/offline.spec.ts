@@ -2,14 +2,16 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { card, clientMasterKey, editor, expect, logOut, longPress, newKnot, test } from "./fixtures";
 import type { MockApi } from "./mock-api";
 
-// The network goes down: requests fail, and the browser knows it is offline
+/* The network goes down: requests fail, and the browser knows it is offline */
 async function goOffline(context: BrowserContext, api: MockApi) {
   api.offline = true;
   await context.setOffline(true);
 }
 async function goOnline(context: BrowserContext, api: MockApi) {
   api.offline = false;
-  await context.setOffline(false); // fires "online": the outbox sends what waits
+
+  /* Fires "online": the outbox sends what's waiting */
+  await context.setOffline(false);
 }
 const savedAttrs = async (page: Page, api: MockApi, id: string) => {
   api.masterKey = await clientMasterKey(page);
@@ -28,7 +30,8 @@ test("61. offline, pin and delete wait on the device and are sent when back onli
   await longPress(page, card(page, "Beta"));
   await page.getByTitle("Delete").click();
   await page.getByRole("button", { name: "Cut loose" }).click();
-  // Shown at once, no error
+
+  /* Shown at once, no error */
   await expect(page.getByText("Pinned")).toBeVisible();
   await expect(page.locator(".card", { hasText: "Beta" })).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -43,7 +46,9 @@ test("61. offline, pin and delete wait on the device and are sent when back onli
 
 test("62. a knot made offline gets its server id when back online", async ({ page, api, context }) => {
   await page.goto("/editor");
-  await expect(editor(page)).toBeVisible(); // loaded before the network goes
+
+  /* Loaded before the network goes */
+  await expect(editor(page)).toBeVisible();
   await goOffline(context, api);
   await editor(page).click();
   await page.keyboard.type("Made offline\nbody");
@@ -57,7 +62,7 @@ test("62. a knot made offline gets its server id when back online", async ({ pag
   expect(api.find("POST", "/knot")).toHaveLength(1);
   expect((await savedAttrs(page, api, "k1")).title).toBe("Made offline");
 
-  // Later edits go to the server's id
+  /* Later edits go to the server's id */
   await editor(page).click();
   await page.keyboard.type(" more");
   await page.keyboard.press("ControlOrMeta+s");
@@ -70,15 +75,19 @@ test("63. waiting changes survive a reload, and are shown until sent", async ({ 
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(1);
 
-  // The server can't be reached (the browser doesn't know): the pin waits
+  /* The server can't be reached (the browser doesn't know): the pin waits */
   api.offline = true;
   await card(page, "Alpha").hover();
   await card(page, "Alpha").locator("[title=Pin]").click();
   await expect(page.getByText("Pinned")).toBeVisible();
 
   await page.reload();
-  await expect(card(page, "Alpha")).toBeVisible(); // kept index
-  await expect(page.getByText("Pinned")).toBeVisible(); // plus the waiting pin
+
+  /* Kept index */
+  await expect(card(page, "Alpha")).toBeVisible();
+
+  /* Plus the waiting pin */
+  await expect(page.getByText("Pinned")).toBeVisible();
   api.offline = false;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(async () => (await savedAttrs(page, api, "k1")).pinned).toBe(true);
@@ -93,12 +102,14 @@ test("64. logout with changes waiting asks first, and drops them if confirmed", 
   await card(page, "Alpha").locator("[title=Pin]").click();
   await expect(page.getByText("Pinned")).toBeVisible();
 
-  // The confirmation warns about them
+  /* The confirmation warns about them */
   await page.getByTitle("Account").click();
   await page.getByRole("button", { name: "Logout" }).first().click();
   await expect(page.locator("dialog[open]")).toContainText("1 change(s) haven't reached the server yet");
   await page.locator("dialog[open]").getByRole("button", { name: "Cancel" }).click();
-  await expect(page).toHaveURL(/\/knots/); // stayed
+
+  /* Stayed */
+  await expect(page).toHaveURL(/\/knots/);
 
   await logOut(page);
   await expect(page).toHaveURL(/\/login/);

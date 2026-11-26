@@ -1,23 +1,36 @@
 import { nextTick } from "vue";
 import type { RouteLocationNormalized, Router } from "vue-router";
 
-// For CSS: html[data-vt="open" | "close" | "page"]
+/**
+ * View transition direction, for CSS: `html[data-vt="open" | "close" | "page"]
+ */
 const direction = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
   to.name === "editor" ? "open" : from.name === "editor" ? "close" : "page";
 
 /**
- * Runs every page change inside a View Transition. Elements with the same
- * `view-transition-name` on both pages (a knot's card and the editor) morph
- * into each other.
+ * Sets up view transitions (runs every page inside a View Transition).
  *
- * 1. Before the new page resolves, start a transition, and mark its direction
- *    on `<html data-vt>`: "open" (to the editor), "close" (from it) or "page".
- * 2. The browser keeps the old page on screen until the new one has rendered
- *    (after `afterEach` and a tick).
- * 3. The mark is removed when the transition ends, unless a newer one started.
+ * If two elements with the same `view-transition-name` on two pages exist,
+ * and one page changes to another, then the element in the first page will
+ * "morph" into the element in the second page.
  *
- * Skipped without browser support, with reduced motion, and when only the
- * params change (/editor to /editor/:id after a first save).
+ * An example of this is the knot card and the same knot being opened in the editor.
+ * The elements of the card, for example the title, will morph into the title of
+ * the editor.
+ *
+ * Steps:
+ * 1. Before new pages are resolved, we start a transition, and mark its direction
+ *    on `<html data-vt>` with one of the following:
+ *    + "open" (to the editor)
+ *    + "close" (from the editor)
+ *    + "page".
+ * 2. The browser keeps the old page on screen until the new one has has been rendered
+ *    (after `afterEach` and a display refresh).
+ * 3. The mark is removed when the transition ends, unless a newer one has started.
+ *
+ * We skip this and add reduced motion if the browser does not support the feature.
+ * We also skip it when only the path params change (e.g. `/editor` to `/editor/:id`
+ * after the knot is first saved).
  *
  * @param {Router} router The app's router
  */
@@ -27,7 +40,8 @@ export function installViewTransitions(router: Router) {
 
   router.beforeResolve((to, from) => {
     if (!document.startViewTransition) return;
-    // Same route, new params (e.g. /editor → /editor/:id after a first save): nothing to morph
+
+    /* Skip on path param changes (e.g. first save of a knot) */
     if (to.matched[0] && to.matched[0] === from.matched[0]) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const root = document.documentElement;
@@ -37,11 +51,12 @@ export function installViewTransitions(router: Router) {
       const vt = document.startViewTransition(
         () =>
           new Promise<void>((done) => {
-            finish = done; // released once the new page has rendered
+            /* The new page has been rendered */
+            finish = done;
             resolve();
           }),
       );
-      // A newer transition may have replaced the direction already
+      /* A fresh transition may have replaced the direction already */
       vt.finished.finally(() => id === current && delete root.dataset.vt);
     });
   });

@@ -6,7 +6,6 @@ import { computed, ref } from "vue";
 const props = defineProps<{ editor: Editor | null | undefined }>();
 const showMarkdown = ref(false);
 
-// Updates with every change: the Vue editor's state is reactive
 const output = computed(() => {
   const e = props.editor;
   if (!e) return "";

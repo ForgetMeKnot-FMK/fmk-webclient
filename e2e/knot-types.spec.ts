@@ -15,7 +15,8 @@ const attrs = async (page: Page, api: MockApi, id = "k1") => {
   return api.open(api.attrs.get(id)!, "knot_attributes") as Attrs;
 };
 const items = (page: Page) => editor(page).locator("li[data-checked]");
-// An item by its own text (its checkbox's label, "Task item checkbox for …", has it too)
+
+/* An item by its own text (its checkbox's label has it too) */
 const item = (page: Page, text: string) =>
   items(page).filter({ has: page.locator("> div", { hasText: new RegExp(`^${text}$`) }) });
 const tick = (page: Page, text: string) => item(page, text).locator("input[type=checkbox]").click();
@@ -54,21 +55,25 @@ test("119. Checklist starts a task list with both toggles on; untouched, it isn'
 });
 
 test("120. 'Move checked items down': off in other knots; on, ticks move items", async ({ page, api }) => {
-  // A text knot with a task list: off, nothing moves
+  /* A text knot with a task list: off, nothing moves */
   await page.goto("/editor");
   await editor(page).click();
   await page.keyboard.type("Plan\n[ ] a\nb\nc");
   await tick(page, "a");
   expect(await order(page)).toEqual(["a", "b", "c"]);
 
-  // On: lists are put in order at once, then each tick moves its item
+  /* On: lists are put in order at once, then each tick moves its item */
   const menu = await options(page);
   await menu.getByRole("switch", { name: "Move checked items down" }).click();
   expect(await order(page)).toEqual(["b", "c", "a"]);
   await tick(page, "b");
-  expect(await order(page)).toEqual(["c", "b", "a"]); // to the top of the ticked ones
+
+  /* To the top of the ticked ones */
+  expect(await order(page)).toEqual(["c", "b", "a"]);
   await tick(page, "a");
-  expect(await order(page)).toEqual(["c", "a", "b"]); // unticked: the end of the unticked ones
+
+  /* Unticked: the end of the unticked ones */
+  expect(await order(page)).toEqual(["c", "a", "b"]);
 
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(async () => (api.attrs.size ? (await attrs(page, api)).sortChecked : false)).toBe(true);
@@ -88,11 +93,11 @@ test("121. 'Group checked items' folds them (needs the first toggle); the fold i
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.attrs.size).toBe(1);
 
-  // Closed again after a reload (this device's fold)
+  /* Closed again after a reload (this device's fold) */
   await page.reload();
   await expect(fold(page)).toHaveText("▸ 2 checked items");
 
-  // Turning the first toggle off ends the grouping, and the second can't be turned on
+  /* Turning the first toggle off ends the grouping, and the second can't be turned on */
   await item(page, "Eggs").locator("> div").click();
   const menu = await options(page);
   await menu.getByRole("switch", { name: "Move checked items down" }).click();
@@ -105,7 +110,9 @@ test("122. card previews list unticked items first, then '+ N checked items', wh
   await page.goto("/editor");
   await editor(page).click();
   await page.keyboard.type("Shopping\n[ ] Milk\nEggs\nTea");
-  await tick(page, "Milk"); // toggles off: the item stays where it is
+
+  /* Toggles off: the item stays where it is */
+  await tick(page, "Milk");
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.attrs.size).toBe(1);
   await page.goto("/knots");
@@ -116,7 +123,7 @@ test("122. card previews list unticked items first, then '+ N checked items', wh
   expect((await preview.innerText()).indexOf("Eggs")).toBeLessThan((await preview.innerText()).indexOf("Tea"));
 });
 
-// An image knot from the desktop menu, with these images
+/* An image knot from the desktop menu, with these images */
 async function imageKnot(page: Page, ...files: string[]) {
   await page.goto("/knots");
   await page.locator("[data-new-knot-menu]").click();
@@ -137,7 +144,8 @@ test("123. an image knot holds several images; the first one's thumbnail is the 
   const { cover } = await attrs(page, api);
   expect(cover!.w).toBe(480);
   expect(cover!.h).toBe(320);
-  // The thumbnail is a blob of its own, a WebP, and the knot lists it
+
+  /* The thumbnail is a blob of its own, a WebP, and the knot lists it */
   await expect.poll(() => api.knotBlobs.get("k1")).toContain(cover!.id);
   const thumb = api.openBlob(cover!.id);
   expect(thumb.subarray(8, 12).toString()).toBe("WEBP");
@@ -157,16 +165,18 @@ test("124. reordering images changes the cover; removing them all removes it", a
   await expect.poll(async () => (api.attrs.size ? (await attrs(page, api)).cover?.source : null)).toBe(first);
   const oldThumb = (await attrs(page, api)).cover!.id;
 
-  // The second image up: it is the first now, and the cover follows
+  /* The second image up: it is the first now, and the cover follows */
   await editor(page).locator(`img[data-blob="${second}"]`).click();
   await page.locator("[data-image-menu]").getByTitle("Move up").click();
   expect(await blobOrder(page)).toEqual([second, first]);
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(async () => (await attrs(page, api)).cover?.source).toBe(second);
   await expect.poll(() => api.knotBlobs.get("k1")).not.toContain(oldThumb);
-  expect((await attrs(page, api)).cover!.h).toBe(360); // 640 × 480 at 480 wide
 
-  // No images: no cover
+  /* 640 × 480 at 480 wide */
+  expect((await attrs(page, api)).cover!.h).toBe(360);
+
+  /* No images: no cover */
   for (let i = 0; i < 2; i++) {
     await editor(page).locator("img[data-blob]").first().click();
     await page.keyboard.press("Backspace");
@@ -183,7 +193,9 @@ test("125. an SVG first image gets a WebP thumbnail too", async ({ page, api }) 
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(async () => (api.attrs.size ? (await attrs(page, api)).cover : null)).not.toBeNull();
   const { cover } = await attrs(page, api);
-  expect([cover!.w, cover!.h]).toEqual([200, 100]); // smaller than a thumbnail: not enlarged
+
+  /* Smaller than a thumbnail: not enlarged */
+  expect([cover!.w, cover!.h]).toEqual([200, 100]);
   expect(api.openBlob(cover!.id).subarray(8, 12).toString()).toBe("WEBP");
 });
 
@@ -209,7 +221,7 @@ test("152. Paste as knot makes a new knot of the clipboard: text, a link or an i
     await page.getByRole("button", { name: "Paste as knot" }).click();
   };
 
-  // Text: the editor starts with it, and leaving saves it
+  /* Text: the editor starts with it, and leaving saves it */
   await copy("Copied in another app\nwith a second line");
   await pasteDesktop();
   await expect(page).toHaveURL(/\/editor\?type=shared/);
@@ -217,14 +229,14 @@ test("152. Paste as knot makes a new knot of the clipboard: text, a link or an i
   await page.getByTitle("Close").last().click();
   await expect.poll(() => api.find("POST", "/knot").length).toBe(1);
 
-  // A link alone: kept as a link
+  /* A link alone: kept as a link */
   await copy("https://example.com/dal");
   await pasteDesktop();
   await expect(editor(page).locator("a[href='https://example.com/dal']")).toBeVisible();
   await page.getByTitle("Close").last().click();
   await expect.poll(() => api.find("POST", "/knot").length).toBe(2);
 
-  // An image: added like a picked one (encrypted, uploaded)
+  /* An image: added like a picked one (encrypted, uploaded) */
   await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 40;
@@ -238,13 +250,13 @@ test("152. Paste as knot makes a new knot of the clipboard: text, a link or an i
   await page.getByTitle("Close").last().click();
   await expect.poll(() => api.blobs.size).toBeGreaterThan(0);
 
-  // Nothing to paste: a toast, and no knot
+  /* Nothing to paste: a toast, and no knot */
   await copy("   ");
   await pasteDesktop();
   await expect(page.locator("[data-toast]")).toContainText("Nothing to paste");
   await expect(page).toHaveURL(/\/knots/);
 
-  // Phones: in the + button's menu
+  /* Phones: in the + button's menu */
   await page.setViewportSize({ width: 390, height: 760 });
   await copy("From the phone");
   await page.locator("[title='New knot']").click();

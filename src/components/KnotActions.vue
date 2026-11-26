@@ -8,8 +8,6 @@ import { onWatcherCleanup, ref, watch } from "vue";
 
 const meta = defineModel<KnotMeta>("meta", { required: true });
 
-// Pinning or unpinning puts the knot on top of its new section. Pinning an archived knot takes it
-// out of the archive (like Keep)
 function togglePin() {
   const pinned = !meta.value.pinned;
   meta.value = {
@@ -20,13 +18,7 @@ function togglePin() {
   };
 }
 
-/**
- * Just pinned: the pin button shows a tight knot for a moment, then the pin again (see
- * docs/plans/knot-motifs.md). Worked out from the knot's `order` (pinning sets it to now), not
- * kept here: on the index, a pinned card moves to the Pinned section as a new component.
- *
- * Example: pinned 300 ms ago, the knot shows for 500 ms more.
- */
+/* Knot pinning animation */
 const TIE_MS = 800;
 const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
 const tied = ref(false);
@@ -49,12 +41,8 @@ function setColor(color: string | null) {
 
 <template>
   <div class="flex items-center gap-1">
-    <button
-      class="btn btn-ghost btn-sm btn-circle"
-      :class="{ 'btn-active': meta.pinned }"
-      :title="meta.pinned ? 'Unpin' : 'Pin'"
-      @click="togglePin"
-    >
+    <button class="btn btn-ghost btn-sm btn-circle" :class="{ 'btn-active': meta.pinned }"
+      :title="meta.pinned ? 'Unpin' : 'Pin'" @click="togglePin">
       <KnotLoader v-if="tied" mode="still" :height="12" class="text-base-content" data-tied />
       <Icon v-else :icon="meta.pinned ? 'lucide:pin-off' : 'lucide:pin'" />
     </button>

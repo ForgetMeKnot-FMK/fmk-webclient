@@ -1,7 +1,7 @@
 import { expect, logOut, test } from "./fixtures";
 import { TEST_USER } from "./mock-api";
 
-// Logged out: the app sends signed-in users away from /login and /register
+/* Logged out: the app sends signed-in users away from /login and /register */
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test("21. login/register validation", async ({ page, api }) => {
@@ -33,7 +33,7 @@ test("73. a failed login says why, and the form can be used again", async ({ pag
   const submit = page.locator("form button[type=submit]");
   await page.goto("/login");
 
-  // Unknown username and wrong password give the same message
+  /* Unknown username and wrong password give the same message */
   await page.fill("#username", "nobody");
   await page.fill("#password", TEST_USER.password);
   await submit.click();
@@ -55,13 +55,16 @@ test("73. a failed login says why, and the form can be used again", async ({ pag
 });
 
 test("25. navbar switches to the signed-in links right after login, and back on logout", async ({ page }) => {
-  const nav = page.locator(".app-nav"); // the app bar (the index has a sidebar nav too)
+  /* The app bar (the index has a sidebar nav too) */
+  const nav = page.locator(".app-nav");
   await page.goto("/login");
   await page.fill("#username", TEST_USER.username);
   await page.fill("#password", TEST_USER.password);
   await page.locator("form button[type=submit]").click();
   await expect(page).toHaveURL(/\/knots$/, { timeout: 30_000 });
-  await expect(nav.getByRole("link", { name: "Knots" })).toBeVisible(); // no refresh needed
+
+  /* No refresh needed */
+  await expect(nav.getByRole("link", { name: "Knots" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Login" })).toHaveCount(0);
 
   await logOut(page);
@@ -75,7 +78,7 @@ test("67. registering shows a welcome, and Log in opens the login with the usern
   await page.fill("#username", "ann-1");
   await page.fill("#password", "password1");
 
-  // Failure first: an error, and the form stays
+  /* Failure first: an error, and the form stays */
   api.registerFails = true;
   await page.locator("form button[type=submit]").click();
   await expect(page.getByRole("alert")).toContainText("Couldn't create the account");
@@ -105,7 +108,8 @@ test("102. the home page says what the app is, and leads to register or log in",
 test("134. the browser tab shows the app's name and its knot icon", async ({ page, request }) => {
   await page.goto("/home");
   await expect(page).toHaveTitle("ForgetMeKnot");
-  // Every icon the page points to is there, with the right type
+
+  /* Every icon the page points to is there, with the right type */
   const icons = await page.locator("link[rel=icon], link[rel=apple-touch-icon]").evaluateAll((links) =>
     links.map((l) => (l as HTMLLinkElement).href),
   );

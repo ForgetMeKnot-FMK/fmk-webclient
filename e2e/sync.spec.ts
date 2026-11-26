@@ -10,7 +10,7 @@ async function openIndex(page: Page, api: MockApi, names: string[]) {
   api.reset();
 }
 
-// What another device's write looks like to the mock: one more revision, stamped on the row
+/* What another device's write looks like to the mock: one more revision, stamped on the row */
 function otherDeviceSetsAttributes(api: MockApi, id: string, attrs: Record<string, unknown>) {
   api.attrs.set(id, {
     ...api.seal({ color: null, pinned: false, order: Date.now(), preview: "", ...attrs }, "knot_attributes"),
@@ -23,7 +23,7 @@ function otherDeviceSetsAttributes(api: MockApi, id: string, attrs: Record<strin
 
 const focusTab = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-// The app's user attributes store, from inside the page (the dev server serves the source)
+/* The app's user attributes store, read from inside the page */
 async function addLabel(page: Page, id: string, name: string) {
   await page.evaluate(
     async ([id, name]) => {
@@ -45,11 +45,16 @@ async function addLabel(page: Page, id: string, name: string) {
 test("43. focusing the tab pulls other devices' changes (/sync)", async ({ page, api }) => {
   await openIndex(page, api, ["Alpha", "Beta"]);
 
-  otherDeviceSetsAttributes(api, "k1", { title: "Alpha", color: "warning" }); // recolor
-  api.knots.delete("k2"); // delete
+  /* Recolor */
+  otherDeviceSetsAttributes(api, "k1", { title: "Alpha", color: "warning" });
+
+  /* Delete */
+  api.knots.delete("k2");
   api.attrs.delete("k2");
   api.deleted.set("k2", ++api.revision);
-  api.knots.set("k3", { id: "k3", revision: ++api.revision }); // new knot
+
+  /* New knot */
+  api.knots.set("k3", { id: "k3", revision: ++api.revision });
   otherDeviceSetsAttributes(api, "k3", { title: "Gamma" });
 
   await focusTab(page);
@@ -62,16 +67,17 @@ test("43. focusing the tab pulls other devices' changes (/sync)", async ({ page,
 test("44. own writes skip the pull, unless another device wrote in between", async ({ page, api }) => {
   await openIndex(page, api, ["Alpha"]);
 
-  // The answer is exactly one revision ahead: nothing else happened
+  /* The answer is exactly one revision ahead: nothing else happened */
   await card(page, "Alpha").locator("[title=Color]").click();
   await card(page, "Alpha").locator("button[title=success]").click();
   await expect.poll(() => api.find("PUT", "/knot/k1/attr").length).toBe(1);
   await page.waitForTimeout(300);
   expect(api.find("GET", "/sync")).toHaveLength(0);
 
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // close the menu
+  /* Close the menu */
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
-  // Another device wrote first: the answer skips a revision, so the app pulls
+  /* Another device wrote first: the answer skips a revision, so the app pulls */
   api.knots.set("k9", { id: "k9", revision: ++api.revision });
   otherDeviceSetsAttributes(api, "k9", { title: "Remote" });
   await card(page, "Alpha").locator("[title=Color]").click();
@@ -90,14 +96,15 @@ test("45. user attributes: a save based on old data is merged and sent again", a
     api.userAttrs = { ...api.seal(next, "user_attributes"), user_id: "u1", key_version: 1, revision: ++api.revision, updated_at: "" };
   };
 
-  // The row was created elsewhere after the index loaded: POST gets 409, then GET, then PUT
+  /* The row was created elsewhere after the index loaded: POST gets 409, then GET, then PUT */
   otherDeviceAdds("home");
   await addLabel(page, "work", "work");
   expect(labels().sort()).toEqual(["home", "work"]);
-  // (and a GET /sync: the PUT skipped the other device's revision)
+
+  /* And a GET /sync: the PUT skipped the other device's revision */
   expect(api.summary().filter((c) => c.endsWith("/user/attr"))).toEqual(["POST /user/attr", "GET /user/attr", "PUT /user/attr"]);
 
-  // Saved elsewhere again: the PUT's 409 has the newer row, and the change is applied to it
+  /* Saved elsewhere again: the PUT's 409 has the newer row, and the change is applied to it */
   api.reset();
   otherDeviceAdds("play");
   await addLabel(page, "x", "x");

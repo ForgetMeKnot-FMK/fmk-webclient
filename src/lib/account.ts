@@ -1,6 +1,6 @@
 import { api } from "@/lib/FMK/api";
-import { clearImages } from "@/lib/knotImages";
 import { clearKnotCache } from "@/lib/knotCache";
+import { clearImages } from "@/lib/knotImages";
 import { clearShare } from "@/lib/shareInbox";
 import { useKnotsStore } from "@/stores/knots";
 import { useOutboxStore } from "@/stores/outbox";
@@ -10,14 +10,19 @@ import { useSyncStore } from "@/stores/sync";
 import { useUserAttributesStore } from "@/stores/userAttributes";
 
 /**
- * Forgets the account's data on this device: decrypted knots and user
- * attributes in memory, the sync revision, the kept index, changes still
- * waiting to be sent (they must not go out under another account), the
- * images and knots kept on the device, and a share from another app not used yet.
+ * Clears the account's data from the current device
+ *
+ * Responsible for clearing:
+ * + Decrypted knots and user attributes in memory
+ * + Sync revision
+ * + Knot index
+ * + Pending unsent changes (which must not go out under another account)
+ * + Images and knots kept on-device
+ * + Any unused share that were handed over from another app (PWA)
  *
  * @returns {Promise<void>} Resolves once the waiting changes are gone
  */
-export async function clearAccountData() {
+export async function clearAccountData(): Promise<void> {
   useKnotsStore().clear();
   useUserAttributesStore().clear();
   useSyncStore().clear();
@@ -29,17 +34,22 @@ export async function clearAccountData() {
 }
 
 /**
- * Logs out: ends the session on the server, then forgets the account on this
- * device.
+ * Logs the current user out
  *
- * 1. `POST /logout`, so the token is useless even if it was copied. Offline,
- *    this fails, and the session ends on the server when it expires.
- * 2. Forget the token and the master key, and the account's data
- *    (`clearAccountData`).
+ * Does the following:
+ * 1. Ends the session on the server
+ * 2. Forgets the account on the current device.
  *
- * @returns {Promise<void>} Resolves once everything is forgotten
+ * Steps:
+ * 1. Send a POST request to `/logout`, so the copies of the token are rendered useless.
+ *    This will fail if we are offline, in which case we need to rely on the natural expiration
+ *    of the token on the server.
+ * 2. Clear the session token.
+ * 3. Clear the master key, and the account's data (see `clearAccountData`).
+ *
+ * @returns {Promise<void>} Resolves once everything is cleared
  */
-export async function logOut() {
+export async function logOut(): Promise<void> {
   const session = useSessionStore();
   if (session.isLoggedIn) await api.post("/logout", undefined).catch(() => {});
   session.logout();

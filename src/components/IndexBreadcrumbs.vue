@@ -4,9 +4,6 @@ import { Icon } from "@iconify/vue/offline";
 import { computed } from "vue";
 import { useRoute, type LocationQueryRaw } from "vue-router";
 
-// Where the index is (its filter, from the URL query), as DaisyUI breadcrumbs:
-// All knots › Life › Food, All knots › Labels › Work, All knots › Trash, ...
-// A crumb with `query` links there; the last one is the current place
 type Crumb = { label: string; icon?: string; query?: LocationQueryRaw };
 
 const route = useRoute();
@@ -19,9 +16,8 @@ const crumbs = computed((): Crumb[] => {
   if (archive === "1") return [all, { label: "Archive", icon: "lucide:archive" }];
   if (category === "none") return [all, { label: "Unsorted", icon: "lucide:line-squiggle" }];
   if (typeof category === "string") {
-    // From the top category down to this one, each a link
     const path: Crumb[] = [];
-    for (let c = categories.value.find((e) => e.id === category); c; ) {
+    for (let c = categories.value.find((e) => e.id === category); c;) {
       path.unshift({ label: c.name, icon: "lucide:shopping-basket", query: { category: c.id } });
       const parentId = c.parentId;
       c = parentId ? categories.value.find((e) => e.id === parentId) : undefined;
@@ -45,12 +41,9 @@ const crumbs = computed((): Crumb[] => {
           <Icon v-if="c.icon" :icon="c.icon" />
           {{ c.label }}
         </RouterLink>
-        <span
-          v-else
-          class="inline-flex items-center gap-1"
+        <span v-else class="inline-flex items-center gap-1"
           :class="i === crumbs.length - 1 ? 'font-semibold' : 'text-soft'"
-          :aria-current="i === crumbs.length - 1 ? 'page' : undefined"
-        >
+          :aria-current="i === crumbs.length - 1 ? 'page' : undefined">
           <Icon v-if="c.icon" :icon="c.icon" />
           {{ c.label }}
         </span>

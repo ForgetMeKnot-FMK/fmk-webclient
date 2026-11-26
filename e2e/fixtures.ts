@@ -3,7 +3,7 @@ import { MockApi } from "./mock-api";
 
 export { expect };
 
-// Every test gets a fresh, empty mock backend (auto: installed even if a test doesn't use `api`)
+/* Each test gets a fresh, empty mock API (even if it doesn't use `api`) */
 export const test = base.extend<{ api: MockApi }>({
   api: [
     async ({ context }, use) => {
@@ -15,7 +15,7 @@ export const test = base.extend<{ api: MockApi }>({
   ],
 });
 
-// The master key the app keeps in localStorage (base64), as bytes
+/* The master key the app keeps in localStorage (base64), as bytes */
 export async function clientMasterKey(page: Page) {
   const b64 = await page.evaluate(() => localStorage.getItem("masterKey"));
   return new Uint8Array(Buffer.from(b64!, "base64"));
@@ -24,7 +24,7 @@ export async function clientMasterKey(page: Page) {
 export const editor = (page: Page) => page.locator(".ProseMirror");
 export const card = (page: Page, title: string) => page.locator(".card", { hasText: title }).first();
 
-// Create a knot through the editor and wait until it's saved
+/* Makes a knot through the editor, and waits until it's saved */
 export async function newKnot(page: Page, api: MockApi, text: string) {
   const before = api.find("POST", "/knot").length;
   await page.goto("/editor");
@@ -35,7 +35,7 @@ export async function newKnot(page: Page, api: MockApi, text: string) {
   await expect.poll(() => api.find("POST", /\/attr$/).length).toBe(before + 1);
 }
 
-// Hold the mouse on an element without moving (long-press)
+/* Holds the mouse on an element without moving it (long press) */
 export async function longPress(page: Page, selector: ReturnType<Page["locator"]>, ms = 650) {
   const box = (await selector.boundingBox())!;
   await page.mouse.move(box.x + 8, box.y + 8);
@@ -44,7 +44,7 @@ export async function longPress(page: Page, selector: ReturnType<Page["locator"]
   await page.mouse.up();
 }
 
-// Open the Visualizer and switch it to Markdown (works with the tabs or the old toggle)
+/* Opens the Visualizer, and switches it to Markdown (tabs or the old toggle) */
 export async function showMarkdownPreview(page: Page) {
   await page.getByRole("button", { name: "Preview" }).click();
   await page
@@ -54,7 +54,7 @@ export async function showMarkdownPreview(page: Page) {
     .click();
 }
 
-// Log out through the avatar menu: Logout, then the confirmation's Logout (or Cancel)
+/* Logs out through the avatar menu (then Logout or Cancel in the confirmation) */
 export async function logOut(page: Page, confirm = true) {
   await page.getByTitle("Account").click();
   await page.getByRole("button", { name: "Logout" }).first().click();

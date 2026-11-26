@@ -3,8 +3,10 @@ import { card, editor, expect, newKnot, test } from "./fixtures";
 import { seed } from "./seed";
 import { testImage } from "./test-images";
 
-// Nothing may stick out sideways: no page scroll, and every open menu fully on screen. Checked
-// again until it holds (a menu may still be opening on a busy machine), up to 5 s
+/**
+ * Nothing may stick out sideways: no page scroll, and every open menu fully on screen.
+ * Retried for up to 5 s, since a menu may still be opening on a busy machine.
+ */
 async function fits(page: Page, what: string, menu?: Locator) {
   await expect(async () => {
     const vw = page.viewportSize()!.width;
@@ -18,7 +20,8 @@ async function fits(page: Page, what: string, menu?: Locator) {
   }).toPass({ timeout: 5_000 });
 }
 const openMenu = (page: Page) => page.locator(".dropdown:focus-within .dropdown-content").first();
-// Dropdowns are focus-based: blurring closes the open one
+
+/* Dropdowns are focus-based: blurring closes the open one */
 const closeMenus = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
 for (const width of [320, 360, 412])
@@ -29,13 +32,16 @@ for (const width of [320, 360, 412])
 
     await page.goto("/knots");
     await fits(page, "index");
-    await page.getByTitle("Account").click(); // logged in, the app bar's links are in this menu
+
+    /* Logged in, the app bar's links are in this menu */
+    await page.getByTitle("Account").click();
     await fits(page, "account menu", openMenu(page));
     await closeMenus(page);
     await page.locator("[title=Theme]").click();
     await fits(page, "theme menu", openMenu(page));
     await closeMenus(page);
-    // (cards have no pin/color buttons on phones: selecting is the way)
+
+    /* Cards have no pin/color buttons on phones: selecting is the way */
     await card(page, "A fairly long").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
     await page.locator(".navbar", { hasText: "selected" }).locator("[title=Color]").click();
     await fits(page, "selection colors", openMenu(page));
@@ -44,9 +50,12 @@ for (const width of [320, 360, 412])
     await editor(page).locator("p").last().click();
     await page.keyboard.type(" edited");
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.getByText(/^Tied /)).toBeVisible(); // status shown: the header's widest state
+
+    /* Status shown: the header's widest state */
+    await expect(page.getByText(/^Tied /)).toBeVisible();
     await fits(page, "editor");
-    // Every header control on screen (closed menus are transparent but still laid out: skip them)
+
+    /* Every header control on screen (closed menus are skipped: they are transparent, but laid out) */
     const offscreen = await page.evaluate((vw) =>
       Array.from(document.querySelectorAll(".knot-vt .card-body > :first-child :is(button, [role=button], [role=tab])"))
         .filter((el) => !el.closest(".dropdown-content"))
@@ -57,7 +66,7 @@ for (const width of [320, 360, 412])
     await fits(page, "editor colors", openMenu(page));
     await closeMenus(page);
 
-    // The table menu stays on screen
+    /* The table menu stays on screen */
     await page.locator("[title='Show toolbar']").click();
     await editor(page).locator("p").last().click();
     await page.getByTitle("Insert table").click();
@@ -71,7 +80,9 @@ for (const width of [320, 360, 412])
     await fits(page, "preview");
     await page.getByRole("tab", { name: /^Plain/ }).click();
     await fits(page, "plain");
-    expect(await page.locator(".knot-vt").evaluate((el) => el.scrollLeft)).toBe(0); // never shifted sideways
+
+    /* Never shifted sideways */
+    expect(await page.locator(".knot-vt").evaluate((el) => el.scrollLeft)).toBe(0);
   });
 
 test("33. phones: no index header; a floating + opens the new-knot menu", async ({ page, api }) => {
@@ -83,13 +94,15 @@ test("33. phones: no index header; a floating + opens the new-knot menu", async 
   await expect(page.locator("[data-new-knot-menu]")).toBeHidden();
 
   const text = page.getByRole("button", { name: "Text" });
-  await expect(text).toHaveCount(0); // closed menu: hidden from users and screen readers
+
+  /* Closed menu: hidden from users and screen readers */
+  await expect(text).toHaveCount(0);
   await page.locator("[title='New knot']").click();
   await expect(text).toBeVisible();
   await page.locator("[title='Close menu']").click();
   await expect(text).toHaveCount(0);
 
-  // Selecting: the selection bar comes back, the + goes away
+  /* Selecting: the selection bar comes back, the + goes away */
   await card(page, "Alpha").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   await expect(page.locator(".navbar", { hasText: "selected" })).toBeVisible();
   await expect(page.locator("[title='New knot']")).toHaveCount(0);
@@ -99,13 +112,14 @@ test("33. phones: no index header; a floating + opens the new-knot menu", async 
   await text.click();
   await expect(page).toHaveURL(/\/editor$/);
 
-  await page.setViewportSize({ width: 1000, height: 700 }); // desktop: header, no floating button
+  /* Desktop: header, no floating button */
+  await page.setViewportSize({ width: 1000, height: 700 });
   await page.goto("/knots");
   await expect(page.locator("[data-new-knot-menu]")).toBeVisible();
   await expect(page.locator("[title='New knot']")).toBeHidden();
 });
 
-// Same behavior on any touch screen: the input decides, not the screen size
+/* Same behavior on any touch screen: the input decides, not the screen size */
 for (const [device, viewport] of [
   ["phone", { width: 412, height: 860 }],
   ["tablet", { width: 1024, height: 1366 }],
@@ -124,13 +138,14 @@ for (const [device, viewport] of [
       await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
       const titles = () => page.locator(".card-title").allInnerTexts();
       await expect.poll(titles).toEqual(["Gamma", "Beta", "Alpha"]);
-      // Record whether the browser's own long-press menu would have opened
+
+      /* Record whether the browser's own long-press menu would have opened */
       await page.evaluate(() => {
         window.__menus = 0;
         document.addEventListener("contextmenu", (e) => !e.defaultPrevented && window.__menus++);
       });
 
-      // Real touch events (with their pointer events), held without moving
+      /* Real touch events (with their pointer events), held without moving */
       const cdp = await page.context().newCDPSession(page);
       const touch = (type: string, x = 0, y = 0) =>
         cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
@@ -140,29 +155,34 @@ for (const [device, viewport] of [
       };
       const bar = page.locator(".navbar", { hasText: "selected" });
 
-      // Hold: selects, nothing else (no menu, no drag, no navigation), cards stay put
+      /* Hold: selects, nothing else (no menu, no drag, no navigation), cards stay put */
       const [gx, gy] = await center("Gamma");
       await touch("touchStart", gx, gy);
       await page.waitForTimeout(800);
-      // What Android sends while a finger holds a link (headless Chrome doesn't send it by itself)
+
+      /* What Android sends while a finger holds a link (headless Chrome doesn't send it) */
       await card(page, "Gamma").locator("a").dispatchEvent("contextmenu");
       await touch("touchEnd");
       expect(await page.evaluate(() => window.__menus)).toBe(0);
       expect(await page.evaluate(() => window.__buzzes)).toBe(1);
       await expect(bar).toContainText("1 selected");
-      expect(await center("Gamma")).toEqual([gx, gy]); // the selection bar doesn't push the cards
+
+      /* The selection bar doesn't push the cards */
+      expect(await center("Gamma")).toEqual([gx, gy]);
       await expect(page).toHaveURL(/\/knots$/);
       expect(api.summary()).not.toContain("PUT /knot/k3/attr");
 
-      // Tapping still toggles while selecting (the long press didn't eat the next tap)
+      /* Tapping still toggles while selecting (the long press didn't eat the next tap) */
       await page.waitForTimeout(600);
       const [bx, by] = await center("Beta");
       await touch("touchStart", bx, by);
       await touch("touchEnd");
       await expect(bar).toContainText("2 selected");
-      expect(await page.evaluate(() => window.__buzzes)).toBe(1); // taps don't buzz
 
-      // Hold, then move: selects at first, then drags and ends the selection
+      /* Taps don't buzz */
+      expect(await page.evaluate(() => window.__buzzes)).toBe(1);
+
+      /* Hold, then move: selects at first, then drags and ends the selection */
       api.reset();
       const [ax, ay] = await center("Alpha");
       await touch("touchStart", gx, gy);
@@ -179,8 +199,10 @@ for (const [device, viewport] of [
     });
   });
 
-// The editor's card cuts off whatever sticks out of it: a menu must be fully inside. Checked
-// again until it holds (the menu may still be placed), up to 5 s
+/**
+ * The editor's card cuts off whatever sticks out of it, so a menu must be fully inside.
+ * Retried for up to 5 s, since the menu may still be placed.
+ */
 async function inCard(page: Page, what: string, menu: Locator) {
   await expect(async () => {
     const [m, c] = await Promise.all([menu.boundingBox(), page.locator(".knot-vt").boundingBox()]);
@@ -196,7 +218,7 @@ for (const width of [320, 1280])
     await page.setViewportSize({ width, height: 760 });
     const scrolled = () => page.locator(".knot-vt").evaluate((el) => el.scrollLeft);
 
-    // Checklist options, with the cursor at the editor's left edge
+    /* Checklist options, with the cursor at the editor's left edge */
     await page.goto("/editor?type=checklist");
     await editor(page).locator("li").first().click();
     expect(await scrolled()).toBe(0);
@@ -206,18 +228,24 @@ for (const width of [320, 1280])
     const checklist = page.locator("[data-checklist-menu]");
     await expect(checklist.getByRole("switch")).toHaveCount(2);
     await inCard(page, "checklist options", checklist);
-    await page.keyboard.press("Escape"); // closes it
+
+    /* Closes it */
+    await page.keyboard.press("Escape");
     await expect(checklist.getByRole("switch")).toHaveCount(0);
     await page.getByTitle("Checklist options").click();
     const c = (await page.locator(".knot-vt").boundingBox())!;
-    await page.mouse.click(c.x + c.width / 2, c.y + c.height - 40); // a press elsewhere closes it too
+
+    /* A press elsewhere closes it too */
+    await page.mouse.click(c.x + c.width / 2, c.y + c.height - 40);
     await expect(checklist.getByRole("switch")).toHaveCount(0);
 
-    // The image menu, for an image taller than the room above it
+    /* The image menu, for an image taller than the room above it */
     await editor(page).locator("li").first().click();
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Enter"); // out of the list
+
+    /* Out of the list */
+    await page.keyboard.press("Enter");
     if (width < 640) await page.locator("[title='Show toolbar']").click();
     await page.locator("[data-image-picker]").setInputFiles(testImage("photo.jpg"));
     const img = editor(page).locator("img[data-blob]");
@@ -225,7 +253,7 @@ for (const width of [320, 1280])
     await img.click();
     await inCard(page, "image menu", page.locator("[data-image-menu]"));
 
-    // The table menu
+    /* The table menu */
     await page.keyboard.press("ArrowRight");
     await page.getByTitle("Insert table").click();
     await page.getByRole("button", { name: "Insert 3 × 3 table" }).click();
@@ -241,7 +269,8 @@ test.describe("154. touch", () => {
     await seed(page, api, Array.from({ length: 12 }, (_, i) => ({ title: `Knot ${i}`, preview: i % 3 ? "short" : long })));
     const cdp = await page.context().newCDPSession(page);
     const scroller = page.locator(".drawer-content");
-    // Just above the + button: inside its (closed) menu's box
+
+    /* Just above the + button: inside its (closed) menu's box */
     const plus = (await page.locator("[title='New knot']").boundingBox())!;
     const x = plus.x + plus.width / 2;
     const from = plus.y - 40;
@@ -253,8 +282,10 @@ test.describe("154. touch", () => {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
 
-    // The + button and its menu still take taps (once the list stops gliding: a tap while it
-    // glides only stops it, as on a phone)
+    /**
+     * The + button and its menu still take taps, once the list stops gliding.
+     * A tap while it glides only stops it, as on a phone.
+     */
     await expect.poll(async () => {
       const before = await scroller.evaluate((el) => el.scrollTop);
       await page.waitForTimeout(200);

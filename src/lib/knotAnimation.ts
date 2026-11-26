@@ -1,33 +1,29 @@
 /**
- * A thread with overhand knots being tied along it, one after another, as a
- * seamless loop. Used by KnotLoader.
+ * KnotLoader's animation: overhand knots tied along a thread, one after another, as a loop.
  *
- * How a knot is tied (as in real knot-tying guides):
+ * 1. Forming: the thread slides in from the right and rises into a loose knot.
+ * 2. Tightening: the knot shrinks toward its left end.
+ * 3. Sliding: everything moves left until the knot leaves the frame.
  *
- * 1. The thread lies straight. The thread for the knot is fed in from the
- *    right: it slides left along the line, then rises into a loop, and the free
- *    end passes through it (the loose overhand knot).
- * 2. The knot tightens toward its left end. The thread it no longer needs runs
- *    back out to the right.
- * 3. Everything slides left until the knot has left the frame. The frame then
- *    matches the start, and the next knot is tied: one knot on screen at a time.
- *
- * The knot's shape is the trefoil from knot theory with one outer lobe opened
- * up (an overhand knot is a trefoil with its ends left open). The thread keeps
- * its length throughout, so it slides as it would for real. Over and under at
- * crossings come from the knot's depth (z), found again on every frame.
- *
- * Example: `frameAt(0.3)` gives the loose knot being formed, as polylines for
- * an SVG in a VIEW_WIDTH by VIEW_HEIGHT box.
+ * The knot is a trefoil with one lobe opened up. Its depth (z) decides over and under.
  */
 
 type Point = [x: number, y: number, z: number];
 
-const N = 420; // points along the thread of one knot
-const OPEN = 1.9; // how much of the trefoil is opened up for the loose ends
-const TAIL = 0.9; // straight thread after each loose end
-const K_TIGHT = 0.36; // the tight knot's size, compared with the loose one
-const CHAIN_POINTS = 500; // points along the thread in view
+/* Points along the thread of one knot */
+const N = 420;
+
+/* How much of the trefoil is opened up for the loose ends */
+const OPEN = 1.9;
+
+/* Straight thread after each loose end */
+const TAIL = 0.9;
+
+/* The tight knot's size, compared with the loose one */
+const K_TIGHT = 0.36;
+
+/* Points along the thread in view */
+const CHAIN_POINTS = 500;
 
 const trefoil = (t: number): Point => [
   Math.sin(t) + 2 * Math.sin(2 * t),
@@ -67,11 +63,7 @@ function resample(pts: Point[], n: number): Point[] {
   return out;
 }
 
-/**
- * The loose overhand knot with its ends: the trefoil without its bottom lobe,
- * so both ends leave downward, curve out to their sides, and run on along the
- * line `yLine`.
- */
+/* The loose knot: the trefoil without its bottom lobe, with both ends curving out to `yLine` */
 const { LOOSE, yLine } = (() => {
   const body: Point[] = [];
   for (let i = 0; i <= 700; i++)
@@ -105,15 +97,21 @@ const bodyStart = LOOSE.findIndex((p) => !onLine(p));
 const bodyEnd = LOOSE.length - 1 - [...LOOSE].reverse().findIndex((p) => !onLine(p));
 const bodyIdx = bodyEnd - bodyStart;
 const loBody = LOOSE.slice(bodyStart, bodyEnd + 1);
-const step = length2d(LOOSE) / (N - 1); // thread between two points
-const anchor = LOOSE[0]![0]; // the knot's thread starts here while it is tied
-const SLID = LOOSE.map((_, i) => anchor + i * step); // each point, with the thread straight
-const consumed = SLID[N - 1]! - LOOSE[N - 1]![0]; // thread the loose knot takes in
+
+/* Thread length between two points */
+const step = length2d(LOOSE) / (N - 1);
+
+/* The knot's thread starts here while it is tied */
+const anchor = LOOSE[0]![0];
+
+/* Each point's x, with the thread straight */
+const SLID = LOOSE.map((_, i) => anchor + i * step);
+
+/* Thread the loose knot takes in */
+const consumed = SLID[N - 1]! - LOOSE[N - 1]![0];
 
 /**
- * Forming (step 1): the thread slides left as the knot takes it in, and each
- * point rises from there into the loose knot (the left side first, the free
- * end last).
+ * Forming (step 1).
  *
  * @param {number} p Progress, 0 (straight) to 1 (loose knot)
  * @returns {Point[]} The thread
@@ -129,8 +127,7 @@ function forming(p: number): Point[] {
 }
 
 /**
- * Tightening (step 2): the loose knot scaled down toward its left end. Its
- * left thread stays put; the thread it no longer needs goes to the right end.
+ * Tightening (step 2).
  *
  * @param {number} k The knot's size: 1 is loose, K_TIGHT is tight
  * @returns {Point[]} The thread
@@ -156,7 +153,8 @@ function tight(k: number): Point[] {
 }
 
 const TIGHT = tight(K_TIGHT);
-// The tied knot, as copied along the thread: its knot part plus a little line each side
+
+/* The tight knot, as copied along the thread for the older knots */
 const tied = (() => {
   const idx = TIGHT.map((p, i) => (onLine(p) ? -1 : i)).filter((i) => i >= 0);
   const pts = TIGHT.slice(idx[0]! - 3, idx.at(-1)! + 4);
@@ -169,7 +167,7 @@ const tied = (() => {
   };
 })();
 
-// The frame: around the loose knot
+/* The frame, around the loose knot */
 const xsBody = loBody.map((p) => p[0]),
   ysBody = loBody.map((p) => p[1]);
 const view = {
@@ -178,19 +176,21 @@ const view = {
   minY: Math.min(...ysBody, yLine) - 0.9,
   maxY: Math.max(...ysBody, yLine) + 0.9,
 };
-// Knots are this far apart: the last one is out of the frame (and left of the thread being
-// tied) before the next one is tied
+
+/* Space between knots: the last one must leave the frame before the next is tied */
 const half = (tied.right - tied.left) / 2;
 const SPACING = Math.max(tied.center - view.minX + half + 0.6, tied.center - anchor + half + 0.5);
 const prevCenter = tied.center - SPACING;
 
-/** The box the frames are drawn in (SVG units); the height follows the knot's shape */
+/* The box the frames are drawn in (SVG units). The height follows the knot's shape */
 export const VIEW_WIDTH = 100;
 const scale = VIEW_WIDTH / (view.maxX - view.minX);
 export const VIEW_HEIGHT = (view.maxY - view.minY) * scale;
-/** The rope's width in the same units */
-export const ROPE_WIDTH = VIEW_WIDTH * 0.085; // thick enough to read as a rope at small sizes
-/** The phase where the knot is tight and still in the middle (for reduced motion) */
+
+/* In SVG units */
+export const ROPE_WIDTH = VIEW_WIDTH * 0.085;
+
+/* The phase where the knot is tight and still in the middle (for reduced motion) */
 export const TIGHT_PHASE = 0.57;
 
 /**
@@ -222,7 +222,11 @@ function threadAt(phase: number): Point[] {
   ]);
 }
 
-// Where two segments cross: the fractions along each, or null
+/**
+ * Where segments a-b and c-d cross.
+ *
+ * @returns {[number, number] | null} The fraction along each segment, or null
+ */
 function crossing(a: Point, b: Point, c: Point, d: Point): [number, number] | null {
   const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
   if (!den) return null;
@@ -231,18 +235,14 @@ function crossing(a: Point, b: Point, c: Point, d: Point): [number, number] | nu
   return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? [u, v] : null;
 }
 
-/** One frame: the whole thread, and short pieces drawn again on top where it crosses over */
+/* `overs`: short pieces drawn again on top, where the thread crosses over */
 export type KnotFrame = { path: string; overs: { outline: string; fill: string }[] };
 
 /**
  * One frame of the animation, as SVG polyline points.
  *
- * 1. Lay out the thread for this phase.
- * 2. Find where it crosses itself (only checking segments near each other).
- *    At each crossing, the strand with the higher z is on top.
- * 3. The thread is drawn once (`path`). Each strand on top is drawn again over
- *    it (`overs`): its outline with square ends and its middle a little longer,
- *    so the patch blends into the rope.
+ * At each crossing, the strand with the higher z is drawn again on top (`overs`).
+ * Its fill is a little longer than its outline, so the patch blends into the rope.
  *
  * @param {number} phase 0 to 1
  * @returns {KnotFrame} The frame
@@ -267,7 +267,10 @@ export function frameAt(phase: number): KnotFrame {
       .slice(Math.max(0, a), Math.min(q.length - 1, b) + 1)
       .map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`)
       .join(" ");
-  const reach = 8; // points each side of a crossing
+
+  /* Points on each side of a crossing */
+  const reach = 8;
+
   return {
     path: pts(0, q.length - 1),
     overs: ontop.map((k) => ({

@@ -4,9 +4,14 @@ import { expect, test } from "./fixtures";
 import { MockApi } from "./mock-api";
 import { seed } from "./seed";
 
-// The default theme (VITE_DEFAULT_THEME) and a few with faint semantic colors. Some DaisyUI
-// themes are below 4.5:1 by their own colors (valentine's text, the colored cards of coffee, dim,
-// retro and sunset, the avatar's neutral pair in pastel and autumn): they are left out on purpose
+/**
+ * The default theme (VITE_DEFAULT_THEME), and a few with faint semantic colors.
+ *
+ * Some DaisyUI themes fail 4.5:1 with their own colors, so they are left out:
+ * + valentine (text)
+ * + coffee, dim, retro and sunset (colored cards)
+ * + pastel and autumn (the avatar's neutral pair)
+ */
 const THEMES = ["lemonade", "light", "dark", "cupcake"];
 
 /**
@@ -49,7 +54,9 @@ test("130. text is readable (4.5:1) in the default theme and others with faint c
   const failures: string[] = [];
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(2);
-  await page.getByTitle("Toggle sidebar").click(); // expanded: labels, categories, tags
+
+  /* Expanded: labels, categories, tags */
+  await page.getByTitle("Toggle sidebar").click();
   failures.push(...(await lowContrast(page, "index")));
   await page.getByTitle("Account").click();
   failures.push(...(await lowContrast(page, "account menu")));

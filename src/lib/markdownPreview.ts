@@ -1,57 +1,104 @@
-import icons from "@/assets/icons.json"; // written by scripts/icon-bundle.ts
+/* Script-generated from `scripts/icon-bundle.ts` */
+import icons from "@/assets/icons.json";
 import type { IconifyJSON } from "@iconify/vue/offline";
 import { useMemoize } from "@vueuse/core";
 import MarkdownIt from "markdown-it";
 
-// Card previews: Markdown to HTML (markdown-it). Raw HTML is escaped, not rendered. Links are
-// left as text (the card is a link itself). Images show as their alt text: an image could load
-// from anywhere, and a knot's own images are encrypted
+/**
+ **************************************************************************************************
+ *************************************** Knot Card Previews ***************************************
+ **************************************************************************************************
+ *
+ * The rendered preview text is HTML, converted from the knot's markdown contents.
+ * The markdown itself is obtained from a knot's attributes.
+ *
+ * Links inside the preview is rendered as text, to not interfere with the card
+ * itself being a link.
+ *
+ * For external images inside the preview text, only the alt text is shown.
+ */
+
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true }).disable([
   "link",
   "autolink",
 ]);
 md.renderer.rules.image = (tokens, i) => md.utils.escapeHtml(tokens[i]!.content);
 
-// A YouTube embed, as the rich editor writes it: `:::youtube {src="…" width="…"} :::`, on a line
-// of its own (elsewhere in a line it is just text)
+/**
+ * A YouTube embed in the rich editor (see `KnotYoutube`) is rendered on a separate line.
+ *
+ * Note: If it is not in a separate line, it is rendered as plaintext.
+ */
 const YOUTUBE = /^:::youtube\b[^\n]*?:::[ \t]*(?:\n|$)/gm;
-// Stands in for an embed while markdown-it renders (a private-use character: no text has it)
+
+/**
+ * Private-use Unicode character, used as a stand-in for a YT embed while it renders.
+ */
 const MARK = "\uE001";
 
-// The embed's badge: the YouTube icon and its name, as DaisyUI's small badge. The icon comes
-// from the bundled icons (the name is written in full, for scripts/icon-bundle.ts)
+/**
+ * The YT embed badge icon.
+ *
+ * Uses DaisyUI's badge component.
+ */
 const YOUTUBE_ICON = "lucide:youtube";
 const [prefix, name] = YOUTUBE_ICON.split(":") as [string, string];
 const youtubeIcon = (icons as unknown as IconifyJSON[]).find((s) => s.prefix === prefix)?.icons[
   name
 ]?.body;
-// The embed's badge, alone on its line
+
+/* The YT embed badge element */
 const YOUTUBE_BADGE =
   `<span class="badge badge-sm my-0.5 gap-1 align-middle" data-youtube>` +
   `<svg viewBox="0 0 24 24" class="size-3" aria-hidden="true">${youtubeIcon ?? ""}</svg>` +
   `YouTube</span>`;
 
-// Collapsible sections, as the rich editor writes them: `:::details`, then `:::detailsSummary`
-// and `:::detailsContent`, each closed by a `:::` line
+/**
+ * Collapsible sections in the rich editor, written in the following form:
+ *
+ * :::details
+ * :::detailsSummary
+ *  <SUMMARY>
+ * :::
+ * :::detailsContent
+ *  <CONTENTS>
+ * :::
+ * :::
+ */
 const FOLD_LINE = /^[ \t]*:::(details|detailsSummary|detailsContent)?[ \t]*$/;
-// Marks for a section's parts while markdown-it renders (private-use characters, like MARK)
+
+/**
+ * Private-use Unicode characters, used as stand-ins for the collapsible section
+ * elements, while the collapsible section renders.
+ */
 const FOLD_OPEN = "\uE002";
 const FOLD_CLOSE = "\uE003";
 const FOLD_SUMMARY = "\uE004";
 
 /**
- * Turns collapsible sections into marks, each in a block of its own: the summary's first line
- * gets FOLD_SUMMARY, and the content goes between FOLD_OPEN and FOLD_CLOSE. The `:::` lines go.
- * Sections can be inside each other. A preview cut short (300 characters) closes what is open.
+ * Adds invisible markers to the collapsible sections for rendering.
  *
- * Example: ":::details\n:::detailsSummary\nWatch\n:::\n:::detailsContent\nText\n:::\n:::"
- * gives the summary mark with "Watch", then "Text" between the open and close marks.
+ * Steps:
+ * 1. The summary is put after the `FOLD_SUMMARY` marker, then one `:::`
+ * 2. The contents are put in-between the `FOLD_OPEN` and `FOLD_CLOSE` markers.
  *
- * @param {string} markdown The preview
- * @returns {string} The preview with marks
+ * Sections can be nested, and since the card preview is truncated, any abrupt
+ * stops to any collapsible section (unclosed) in the preview must be closed before
+ * it can be rendered.
+ *
+ * Example:
+ *
+ * ":::details\n:::detailsSummary\nWatch\n:::\n:::detailsContent\nText\n:::\n:::"
+ *
+ * will give us:
+ * + The summary marker with "Watch"
+ * + Then "Text" between the open and close markers.
+ *
+ * @param {string} markdown The preview markdown
+ * @returns {string} The preview markdown, with markers added
  */
-function markFolds(markdown: string) {
-  const open: string[] = []; // the parts open now, innermost last
+function markFolds(markdown: string): string {
+  const open: string[] = [];
   const out: string[] = [];
   let summaryStarts = false;
   for (const line of markdown.split("\n")) {
@@ -67,33 +114,42 @@ function markFolds(markdown: string) {
     if (part === "detailsContent") out.push(`\n\n${FOLD_OPEN}\n\n`);
     if (!part && open.pop() === "detailsContent") out.push(`\n\n${FOLD_CLOSE}\n\n`);
   }
-  for (const part of open.reverse()) if (part === "detailsContent") out.push(`\n\n${FOLD_CLOSE}\n\n`);
+  for (const part of open.reverse())
+    if (part === "detailsContent") out.push(`\n\n${FOLD_CLOSE}\n\n`);
   return out.join("\n");
 }
 
-// The section's look: the summary as a small heading with an open fold's arrow, and the content
-// indented behind a thin line (the card shows it all: nothing folds there)
+/**
+ * Rendering map for the collapsible summary with a regex matching the marker-containing
+ * text, mapped to the HTML that will replace it.
+ */
 const FOLD_HTML: [RegExp, string][] = [
-  [new RegExp(`<p>${FOLD_OPEN}</p>`, "g"), `<div class="space-y-1.5 border-l-2 border-base-content/20 pl-2" data-fold>`],
+  [
+    new RegExp(`<p>${FOLD_OPEN}</p>`, "g"),
+    `<div class="space-y-1.5 border-l-2 border-base-content/20 pl-2" data-fold>`,
+  ],
   [new RegExp(`<p>${FOLD_CLOSE}</p>`, "g"), "</div>"],
-  [new RegExp(`<p>${FOLD_SUMMARY}`, "g"), `<p class="font-semibold" data-fold-summary><span aria-hidden="true">▾ </span>`],
+  [
+    new RegExp(`<p>${FOLD_SUMMARY}`, "g"),
+    `<p class="font-semibold" data-fold-summary><span aria-hidden="true">▾ </span>`,
+  ],
 ];
 
 /**
- * A card preview as HTML.
+ * The card preview, in HTML.
  *
- * 1. Each YouTube embed becomes a mark in a block of its own, as in the editor (previews have
- *    no blank lines: an embed would join a table or a list above it, or the text below it).
- * 2. Collapsible sections become marks too (`markFolds`).
- * 3. Render the Markdown.
- * 4. Each mark becomes its HTML: the YouTube badge, and the section's summary and content
- *    (`FOLD_HTML`).
+ * Steps:
+ * 1. Each YT embed is turned into a separate marked block.
+ * 2. Each collapsible section is turned into marked blocks (see `markFolds`).
+ * 3. Render the markdown, which now has markers.
+ * 4. Replace the markers with its corresponding HTML (see `FOLD_HTML`).
  *
- * Example: ":::youtube {src=\"…\"} :::\nSome caption" gives the badge on its own line, then
- * "Some caption" below it.
+ * Note: We use `useMemoize` to cache the card preview HTML by the preview text.
+ * This is to not re-render when a card is mounted again after a previous render.
+ * This cache is not cleared during the current session.
  *
- * Cached by text (VueUse's useMemoize): a card that comes back (search, sync, scrolling back
- * into view) doesn't render its Markdown again. Previews are at most 300 characters
+ * TODO: Switch to an LRU cache would be better for long-running sessions
+ * with a LOT of knots.
  *
  * @param {string} markdown The card's preview (see `previewOf`)
  * @returns {string} The HTML

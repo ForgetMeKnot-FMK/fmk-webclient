@@ -13,8 +13,11 @@ const CORS = {
 };
 const b64 = (b: Uint8Array) => sodium.to_base64(b, sodium.base64_variants.ORIGINAL);
 
-// Server responses for TEST_USER, built with the same scheme as FMK's register/login
-// `moderate`: the settings real accounts use (slow, 256 MiB); tests use the fast ones
+/**
+ * Server responses for TEST_USER, made the same way as FMK's register and login.
+ *
+ * `moderate` uses the KDF settings of real accounts (slow, 256 MiB). Tests use the fast ones.
+ */
 function makeLoginResponses(moderate = false) {
   const salt = sodium.randombytes_buf(sodium.crypto_pwhash_SALTBYTES);
   const ops = moderate ? sodium.crypto_pwhash_OPSLIMIT_MODERATE : sodium.crypto_pwhash_OPSLIMIT_INTERACTIVE;
@@ -31,7 +34,8 @@ function makeLoginResponses(moderate = false) {
   const [encrypted_priv_key, encrypted_priv_key_iv] = wrap(keys.privateKey);
   const authKey = sodium.crypto_kdf_derive_from_key(32, 2, "fmk_auth", masterSecret);
   return {
-    authHash: b64(sodium.crypto_hash_sha256(authKey)), // what the right password gives
+    /* What the right password gives */
+    authHash: b64(sodium.crypto_hash_sha256(authKey)),
     prelogin: { kdf_salt: b64(salt), kdf_iterations: ops, kdf_mem_kib: mem, kdf_algo: algo },
     login: {
       encrypted_master_key,
@@ -44,35 +48,62 @@ function makeLoginResponses(moderate = false) {
   };
 }
 
-// Like the server, writes answer with only what the client doesn't have
+/* Like the server, writes answer with only what the client doesn't have */
 const knotWritten = (k: Json) => ({ id: k.id, revision: k.revision, created_at: k.created_at, updated_at: k.updated_at });
 
-// In-memory stand-in for the Go API, installed per browser context.
-// Like the server, every write adds 1 to `revision` and stamps it on the rows it changes
+/**
+ * In-memory stand-in for the Go API, installed per browser context.
+ *
+ * Like the server, every write adds 1 to `revision`, and stamps it on the rows it changes.
+ */
 export class MockApi {
   knots = new Map<string, Json>();
   attrs = new Map<string, Json>();
-  deleted = new Map<string, number>(); // knot id → the revision that deleted it
-  trash = new Map<string, { knot: Json; attr?: Json }>(); // deleted knots, for GET /knot/trash
+
+  /* Knot id → the revision that deleted it */
+  deleted = new Map<string, number>();
+
+  /* Deleted knots, for GET /knot/trash */
+  trash = new Map<string, { knot: Json; attr?: Json }>();
   userAttrs: Json | null = null;
   revision = 0;
   calls: ApiCall[] = [];
-  indexDelayMs = 0; // simulate a slow GET /sync (or /knot/attr): answered with the data as of the request
-  registerFails = false; // POST /register answers 500 (like a taken username)
-  offline = false; // every request fails as if the network were down (not recorded)
-  // GET /sessions: the current one (every request counts as it) and another device
+
+  /* Slow GET /sync (or /knot/attr), answered with the data from the time of the request */
+  indexDelayMs = 0;
+
+  /* POST /register answers 500 (like a taken username) */
+  registerFails = false;
+
+  /* Every request fails as if the network were down (not recorded) */
+  offline = false;
+
+  /* GET /sessions: the current one (every request counts as it) and another device */
   sessions: Json[] = [
     { id: "s-here", device_label: "Desktop", browser: "Chrome", os: "Linux", ip: "10.0.0.2", current: true },
     { id: "s-phone", device_label: "Mobile", browser: "Firefox", os: "Android", ip: "10.0.0.3", current: false },
   ].map((x) => ({ ...x, user_agent: "", created_at: "2026-10-01T10:00:00Z", last_used_at: new Date().toISOString(), expires_at: "2026-11-01T10:00:00Z" }));
-  loggedOut = false; // POST /logout was called
-  writesFail = false; // knot and attribute writes answer 400 (refused: they don't wait in the outbox)
-  rejected = new Set<string>(); // Bearer headers answered with 401, like an expired or replaced session
-  writeDelayMs = 0; // simulate slow writes (POST/PUT/DELETE): stored and answered after the delay
-  // Blobs (images), as the server keeps them: encrypted bytes and their wrapped key
+
+  /* POST /logout was called */
+  loggedOut = false;
+
+  /* Knot and attribute writes answer 400 (refused, so they don't wait in the outbox) */
+  writesFail = false;
+
+  /* Bearer headers answered with 401, like an expired or replaced session */
+  rejected = new Set<string>();
+
+  /* Slow writes (POST/PUT/DELETE): stored, and answered after the delay */
+  writeDelayMs = 0;
+
+  /* Blobs (images), as the server keeps them: encrypted bytes and their wrapped key */
   blobs = new Map<string, { data: Buffer; wrapped_key: string; wrapped_key_iv: string; sha256: string; tag: string | null }>();
-  knotBlobs = new Map<string, string[]>(); // knot id → the blob ids its last write listed
-  quota = { knot_count: 101, knot_bytes: 25 * 1024 * 1024 }; // per knot (100 images and a cover)
+
+  /* Knot id → the blob ids its last write listed */
+  knotBlobs = new Map<string, string[]>();
+
+  /* Per knot (100 images and a cover) */
+  quota = { knot_count: 101, knot_bytes: 25 * 1024 * 1024 };
   private nextId = 1;
   private auth!: ReturnType<typeof makeLoginResponses>;
 
@@ -82,11 +113,13 @@ export class MockApi {
     await context.route("**/api/v1/**", (route) => this.handle(route));
   }
 
-  // The client's master key, for seal() and open(). Tests share one login (auth.setup.ts), so
-  // it is read from the page: `api.masterKey = await clientMasterKey(page)`
+  /**
+   * The client's master key, for seal() and open().
+   * Tests share one login, so it is read from the page: `api.masterKey = await clientMasterKey(page)`
+   */
   masterKey: Uint8Array | null = null;
 
-  // Encrypt / decrypt JSON with the master key, as the client does (`ad` names the field)
+  /* Encrypt / decrypt JSON with the master key, as the client does (`ad` names the field) */
   seal(value: unknown, ad: string) {
     const key = this.masterKey!;
     const iv = sodium.randombytes_buf(sodium.crypto_aead_xchacha20poly1305_ietf_NPUBBYTES);
@@ -99,7 +132,7 @@ export class MockApi {
     return JSON.parse(sodium.to_string(plain));
   }
 
-  // Like the server: a knot write that adds blobs beyond the per-knot quota is refused
+  /* Like the server: a knot write that adds blobs beyond the per-knot quota is refused */
   overQuota(knotId: string, ids: unknown) {
     if (!Array.isArray(ids)) return false;
     const before = this.knotBlobs.get(knotId) ?? [];
@@ -108,13 +141,13 @@ export class MockApi {
     return ids.length > this.quota.knot_count || size > this.quota.knot_bytes;
   }
 
-  // A blob's details, as GET /blob/:id/key answers
+  /* A blob's details, as GET /blob/:id/key answers */
   blobInfo(id: string) {
     const b = this.blobs.get(id)!;
     return { id, wrapped_key: b.wrapped_key, wrapped_key_iv: b.wrapped_key_iv, size: b.data.length };
   }
 
-  // A blob's plain bytes (with the client's master key, see `masterKey`)
+  /* A blob's plain bytes (needs `masterKey`) */
   openBlob(id: string): Buffer {
     const b = this.blobs.get(id)!;
     const dec = (s: string) => sodium.from_base64(s, sodium.base64_variants.ORIGINAL);
@@ -126,12 +159,12 @@ export class MockApi {
     return Buffer.concat(parts);
   }
 
-  // TEST_USER with the KDF settings real accounts use (for timing login)
+  /* TEST_USER with the KDF settings real accounts use (for timing login) */
   useRealKdf() {
     this.auth = makeLoginResponses(true);
   }
 
-  // Calls matching "METHOD /path" (path may be a RegExp)
+  /* Calls matching "METHOD /path" (path may be a RegExp) */
   find(method: string, path: string | RegExp) {
     return this.calls.filter(
       (c) => c.method === method && (typeof path === "string" ? c.path === path : path.test(c.path)),
@@ -149,7 +182,8 @@ export class MockApi {
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     if (this.offline) return route.abort("internetdisconnected");
     const path = new URL(req.url()).pathname.replace(/^.*\/api\/v1/, "");
-    // Blob uploads are raw bytes, not JSON
+
+    /* Blob uploads are raw bytes, not JSON */
     const raw = req.headers()["content-type"] === "application/octet-stream" ? req.postDataBuffer() : null;
     const body = raw ? null : ((req.postDataJSON() as Json | null) ?? null);
     this.calls.push({ method: req.method(), path, body, auth: req.headers()["authorization"] ?? null });
@@ -161,7 +195,7 @@ export class MockApi {
     if (this.writesFail && req.method() !== "GET" && path.startsWith("/knot")) return json({ message: "Bad request" }, 400);
     if (req.method() !== "GET" && this.writeDelayMs) await new Promise((r) => setTimeout(r, this.writeDelayMs));
 
-    // Like the server: an unknown username is 404, a wrong password 401
+    /* Like the server: an unknown username is 404, a wrong password 401 */
     if (key === "POST /prelogin" || key === "POST /login") {
       if (body!.username !== TEST_USER.username) return json({ message: "User not found" }, 404);
       if (key === "POST /prelogin") return json(this.auth.prelogin);
@@ -185,8 +219,13 @@ export class MockApi {
       this.loggedOut = true;
       return route.fulfill({ status: 204, headers: CORS });
     }
-    // Like the server: the current password's hash must match (403, not 401: that would end the
-    // session); the new hash, KDF settings and keys replace the old ones, and the other sessions end
+
+    /**
+     * Like the server:
+     * + The current password's hash must match (403, not 401, which would end the session)
+     * + The new hash, KDF settings and keys replace the old ones
+     * + The other sessions end
+     */
     if (key === "PUT /user/password") {
       if (body!.current_auth_hash !== this.auth.authHash) return json({ message: "The current password is wrong" }, 403);
       const pub = sodium.from_base64(body!.pub_key_x25519 as string, sodium.base64_variants.ORIGINAL);
@@ -212,7 +251,8 @@ export class MockApi {
       return json({ ended });
     }
     if (key === "POST /register") return this.registerFails ? json({ message: "taken" }, 500) : json({ id: "u1" }, 201);
-    // Blobs: like the server (see fmk-api handler_blob.go)
+
+    /* Blobs, like the server */
     if (key === "GET /blob/quota") return json(this.quota);
     if (path === "/blob" && req.method() === "GET") {
       const tag = new URL(req.url()).searchParams.get("tag");
@@ -226,7 +266,9 @@ export class MockApi {
       if (req.method() === "PUT") {
         const sha = sodium.to_base64(sodium.crypto_hash_sha256(raw!), sodium.base64_variants.ORIGINAL);
         if (sha !== h["x-blob-sha256"]) return json({ message: "X-Blob-Sha256 doesn't match the body" }, 400);
-        if (this.blobs.has(id!)) return json(this.blobInfo(id!), 200); // a retry
+
+        /* A retry */
+        if (this.blobs.has(id!)) return json(this.blobInfo(id!), 200);
         const tag = h["x-blob-tag"] || null;
         const same = tag && [...this.blobs].find(([, b]) => b.tag === tag);
         if (same) return json(this.blobInfo(same[0]), 409);
@@ -314,14 +356,15 @@ export class MockApi {
       if (!this.knots.has(id)) return json({}, 404);
       if (req.method() === "GET") return json(this.knots.get(id));
       if (req.method() === "DELETE") {
-        // Soft delete: hidden from everything but GET /sync's `deleted` and the trash
+        /* Soft delete: hidden from everything but GET /sync's `deleted` and the trash */
         this.trash.set(id, { knot: this.knots.get(id)!, attr: this.attrs.get(id) });
         this.knots.delete(id);
         this.attrs.delete(id);
         this.deleted.set(id, ++this.revision);
         return json({ revision: this.revision });
       }
-      // Like the server: an update based on an old revision gets 409 and the current knot
+
+      /* Like the server: an update based on an old revision gets 409 and the current knot */
       if (typeof body!.revision === "number" && body!.revision !== this.knots.get(id)!.revision)
         return json(this.knots.get(id), 409);
       if (this.overQuota(id, body!.blob_ids)) return json({ message: "The knot's images are over its quota", quota: this.quota }, 413);

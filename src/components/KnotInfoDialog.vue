@@ -9,8 +9,6 @@ import { useKnotsStore, type KnotCardData, type OpenedKnot } from "@/stores/knot
 import { Icon } from "@iconify/vue/offline";
 import { computed, ref, useTemplateRef, watch } from "vue";
 
-// Details of one knot, and its labels, category and tags (each change is saved at once).
-// A bottom sheet on phones, a centered dialog from `sm` up
 const props = defineProps<{ card: KnotCardData | null }>();
 const emit = defineEmits<{ "update:meta": [meta: KnotMeta]; close: [] }>();
 
@@ -18,10 +16,10 @@ const knots = useKnotsStore();
 const { labelsOf, categoryPath } = useTaxonomy();
 const dialog = useTemplateRef<HTMLDialogElement>("dialog");
 
-// The full knot (fetched like a hover prefetch), for its dates and size
 const opened = ref<OpenedKnot | null>(null);
 const editing = ref<"labels" | "category" | "tags" | null>(null);
-// Its images against the per-knot quota
+
+/* Knot images counting against the per-knot quota */
 const images = ref<Awaited<ReturnType<typeof knotImageUsage>> | null>(null);
 
 watch(
@@ -41,7 +39,7 @@ watch(
         const use = await knotImageUsage(blobIdsOf(k.markdown), cover ? [cover.id] : []);
         if (props.card?.id === id) images.value = use;
       })
-      .catch(() => {});
+      .catch(() => { });
   },
   { flush: "post" },
 );
@@ -62,17 +60,18 @@ const tags = computed({ get: () => props.card?.tags ?? [], set: (v) => set("tags
 const toggleEditing = (what: "labels" | "category" | "tags") =>
   (editing.value = editing.value === what ? null : what);
 
-// "…" while the knot loads
 const date = (iso: string | undefined) => {
   if (!opened.value) return "…";
   return iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "Unknown";
 };
+
 const size = computed(() => {
   const md = opened.value?.markdown;
   if (md === undefined) return "…";
   const words = md.split(/\s+/).filter(Boolean).length;
   return `${words} word${words === 1 ? "" : "s"}, ${md.length} character${md.length === 1 ? "" : "s"}`;
 });
+
 </script>
 
 <template>
@@ -81,7 +80,9 @@ const size = computed(() => {
       <div class="flex items-start gap-2">
         <h3 class="flex-1 text-lg font-bold break-words">{{ card.title || "Untitled" }}</h3>
         <form method="dialog">
-          <button class="btn btn-ghost btn-sm btn-circle" title="Close"><Icon icon="lucide:x" /></button>
+          <button class="btn btn-ghost btn-sm btn-circle" title="Close">
+            <Icon icon="lucide:x" />
+          </button>
         </form>
       </div>
 
@@ -115,11 +116,8 @@ const size = computed(() => {
           <span v-for="l in labelsOf(card.labels)" :key="l.id" class="knot-chip">
             <span v-if="swatchOf(l.color)" class="size-2 rounded-full" :class="swatchOf(l.color)!"></span>
             {{ l.name }}
-            <button
-              class="btn btn-ghost btn-xs btn-circle -mr-1 size-4 min-h-0"
-              :title="`Remove ${l.name}`"
-              @click="labels = labels.filter((id) => id !== l.id)"
-            >
+            <button class="btn btn-ghost btn-xs btn-circle -mr-1 size-4 min-h-0" :title="`Remove ${l.name}`"
+              @click="labels = labels.filter((id) => id !== l.id)">
               <Icon icon="lucide:x" class="size-3" />
             </button>
           </span>

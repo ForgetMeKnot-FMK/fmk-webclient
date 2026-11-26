@@ -8,7 +8,8 @@ async function seed(page: Page, api: import("./mock-api").MockApi, names: string
   for (const n of names) await newKnot(page, api, `${n}\nbody of ${n}`);
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(names.length);
-  // Let the page's view transition finish: positions and clicks mid-transition are unreliable
+
+  /* Let the view transition finish (positions and clicks during it are unreliable) */
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
   api.reset();
 }
@@ -18,7 +19,8 @@ test("14. index loads only attributes (one /sync); opening fetches one knot", as
   api.reset();
   await page.goto("/knots");
   await expect(page.locator(".card")).toHaveCount(2);
-  // (GET /user is the avatar's profile, not knot data)
+
+  /* GET /user is the avatar's profile, not knot data */
   expect(api.summary().filter((c) => c !== "GET /user")).toEqual(["GET /sync"]);
 
   api.reset();
@@ -26,7 +28,8 @@ test("14. index loads only attributes (one /sync); opening fetches one knot", as
   await expect(editor(page)).toContainText("Alpha");
   expect(api.summary().sort()).toEqual(["GET /knot/k1", "GET /knot/k1/attr"]);
 
-  await page.goto("/editor/k2"); // direct link
+  /* Direct link */
+  await page.goto("/editor/k2");
   await expect(editor(page)).toContainText("Beta");
 });
 
@@ -39,7 +42,9 @@ test("15. pins and colors persist and sort after reload", async ({ page, api }) 
 
   await page.reload();
   await expect.poll(() => titles(page, 0)).toEqual(["Alpha"]);
-  await expect.poll(() => titles(page, 1)).toEqual(["Gamma", "Beta"]); // a color change doesn't move Beta
+
+  /* A color change doesn't move Beta */
+  await expect.poll(() => titles(page, 1)).toEqual(["Gamma", "Beta"]);
   await expect(card(page, "Beta")).toHaveClass(/bg-warning/);
 });
 
@@ -57,14 +62,20 @@ test("16. drag reorders pinned cards", async ({ page, api }) => {
   await expect.poll(() => titles(page, 0)).toEqual(["Beta", "Alpha", "Gamma"]);
 
   await card(page, "Beta").dragTo(card(page, "Beta"), { targetPosition: { x: 60, y: 40 } });
-  await expect(page).toHaveURL(/\/knots$/); // releasing doesn't open it
+
+  /* Releasing doesn't open it */
+  await expect(page).toHaveURL(/\/knots$/);
   await card(page, "Beta").locator(".card-title").click();
-  await expect(page).toHaveURL(/\/editor\/k2$/); // next click still works
+
+  /* Next click still works */
+  await expect(page).toHaveURL(/\/editor\/k2$/);
 });
 
 test("36. drag reorders unpinned cards", async ({ page, api }) => {
   await seed(page, api, ["Alpha", "Beta", "Gamma"]);
-  await expect.poll(() => titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]); // newest on top
+
+  /* Newest on top */
+  await expect.poll(() => titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]);
 
   await card(page, "Gamma").dragTo(card(page, "Alpha"), { targetPosition: { x: 200, y: 40 } });
   await expect.poll(() => titles(page, 0)).toEqual(["Beta", "Alpha", "Gamma"]);
@@ -97,7 +108,8 @@ test("37. order is manual: edits don't move cards, new and unpinned knots go on 
 
 test("38. older attributes (pinOrder, no order) keep their positions", async ({ page, api }) => {
   await page.goto("/knots");
-  // Rows as saved before `order` existed: pinned ones by pinOrder, the rest by last edit
+
+  /* Rows saved before `order` existed: pinned ones by pinOrder, the rest by last edit */
   const legacy = (attrs: object) =>
     page.evaluate(async (a) => {
       const FMK = window.FMK;
@@ -111,14 +123,16 @@ test("38. older attributes (pinOrder, no order) keep their positions", async ({ 
   await row("P-low", true, 1000);
   await row("P-high", true, 2000);
   await row("Older", false, null);
-  await page.waitForTimeout(20); // distinct updated_at
+
+  /* Distinct updated_at */
+  await page.waitForTimeout(20);
   await row("Newer", false, null);
 
   await page.reload();
   await expect.poll(() => titles(page, 0)).toEqual(["P-high", "P-low"]);
   await expect.poll(() => titles(page, 1)).toEqual(["Newer", "Older"]);
 
-  // A save stores the position it had, so it doesn't jump to the top
+  /* A save stores the position it had, so it doesn't jump to the top */
   await card(page, "Older").locator("[title=Color]").click();
   await card(page, "Older").locator("button[title=error]").click();
   await expect.poll(() => api.find("PUT", /\/attr$/).length).toBe(1);
@@ -142,14 +156,16 @@ test("17. hover prefetch, cached open, view transition, cached return", async ({
   const vt = await page.evaluate(() => window.__vt);
   await card(page, "Alpha").locator(".card-title").click();
   await expect(editor(page)).toContainText("Alpha");
-  expect(api.summary()).toEqual([]); // opened from the prefetch cache
+
+  /* Opened from the prefetch cache */
+  expect(api.summary()).toEqual([]);
   expect(await page.evaluate(() => window.__vt)).toBeGreaterThan(vt);
 
   await page.locator("button[title=Close]").click();
   await expect(page).toHaveURL(/\/knots$/);
   await expect(card(page, "Alpha")).toBeVisible();
 
-  // A pin made on the index reaches the already-prefetched editor
+  /* A pin made on the index reaches the already-prefetched editor */
   await card(page, "Alpha").locator("button[title=Pin]").click();
   await card(page, "Alpha").locator(".card-title").click();
   await expect(page.locator("button[title=Unpin]")).toBeVisible();
@@ -163,9 +179,12 @@ test("18. editor close button", async ({ page, api }) => {
   api.reset();
   await page.locator("button[title=Close]").click();
   await expect(page).toHaveURL(/\/knots$/);
-  expect(api.find("PUT", "/knot/k1")).toHaveLength(1); // saved on the way out
 
-  await page.goto("/editor/k1"); // direct link: close goes to the index
+  /* Saved on the way out */
+  expect(api.find("PUT", "/knot/k1")).toHaveLength(1);
+
+  /* Direct link: close goes to the index */
+  await page.goto("/editor/k1");
   await page.locator("button[title=Close]").click();
   await expect(page).toHaveURL(/\/knots$/);
 });
@@ -177,17 +196,23 @@ test("19. multi-select and bulk actions", async ({ page, api }) => {
   await card(page, "Alpha").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   await expect(bar).toContainText("1 selected");
   await expect(page).toHaveURL(/\/knots$/);
-  await card(page, "Beta").locator(".card-title").click(); // plain click toggles while selecting
+
+  /* Plain click toggles while selecting */
+  await card(page, "Beta").locator(".card-title").click();
   await longPress(page, card(page, "Gamma").locator(".card-title"));
   await expect(bar).toContainText("3 selected");
 
   await bar.locator("button[title=Pin]").click();
   await expect(bar).toHaveCount(0);
-  expect(await titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]); // on-screen order kept
+
+  /* On-screen order kept */
+  expect(await titles(page, 0)).toEqual(["Gamma", "Beta", "Alpha"]);
 
   await card(page, "Delta").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   await card(page, "Delta").locator(".card-title").click();
-  await expect(bar).toHaveCount(0); // deselecting all hides the bar
+
+  /* Deselecting all hides the bar */
+  await expect(bar).toHaveCount(0);
 
   await card(page, "Delta").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   await card(page, "Alpha").locator(".card-title").click();
@@ -213,11 +238,13 @@ test("20. index header: fixed height, opaque while scrolling", async ({ page, ap
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 420 });
   await seed(page, api, ["N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8"]);
-  const header = page.locator("main .sticky").first(); // the index header, not the app navbar
+
+  /* The index header, not the app navbar */
+  const header = page.locator("main .sticky").first();
   const h = (await header.boundingBox())!.height;
   const firstCardY = (await page.locator(".card").first().boundingBox())!.y;
 
-  // Select the top card: clicking one further down would scroll the list and skew the positions
+  /* Select the top card (clicking a lower one would scroll the list) */
   await page.locator(".card").first().locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   expect((await header.boundingBox())!.height).toBe(h);
   expect((await page.locator(".card").first().boundingBox())!.y).toBe(firstCardY);
@@ -225,14 +252,18 @@ test("20. index header: fixed height, opaque while scrolling", async ({ page, ap
 
   await page.locator(".overflow-auto").first().evaluate((el) => (el.scrollTop = 300));
   const box = (await header.boundingBox())!;
-  // Flush with the navbar: no gap above the header for cards to show through
+
+  /* Flush with the navbar: no gap above the header for cards to show through */
   const scroller = (await page.locator("main .overflow-auto").first().boundingBox())!;
   expect(box.y).toBe(scroller.y);
-  // (within the index's own area: the sidebar is to its left)
+
+  /* Within the index's own area: the sidebar is to its left */
   const [left, right] = [scroller.x + 10, scroller.x + scroller.width - 10];
   for (const [x, y] of [[left, box.y + 4], [scroller.x + scroller.width / 2, box.y + box.height / 2], [right, box.y + box.height - 3]]) {
     const hit = await page.evaluate(([px, py]) => !!document.elementFromPoint(px!, py!)?.closest("main .sticky"), [x, y]);
-    expect(hit).toBe(true); // cards slide under, never over, the header
+
+    /* Cards slide under, never over, the header */
+    expect(hit).toBe(true);
   }
 });
 
@@ -245,7 +276,7 @@ test("24. editor changes made right before closing show on the index", async ({ 
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page).toHaveURL(/\/editor\/k1$/);
 
-  // The index reads before the save lands, but its response arrives after the save's
+  /* The index reads before the save lands, but its response arrives after the save's */
   api.writeDelayMs = 300;
   api.indexDelayMs = 800;
   await page.locator("[title=Color]").click();
@@ -259,9 +290,11 @@ test("24. editor changes made right before closing show on the index", async ({ 
 test("34. masonry: cards keep their own heights; the last-opened card's color menu is on top", async ({ page, api }) => {
   await seed(page, api, ["Short", "Long\nline\nline\nline\nline\nline\nline", "Third", "Fourth"]);
   const h = async (n: string) => (await card(page, n).boundingBox())!.height;
-  expect(await h("Long")).toBeGreaterThan((await h("Short")) + 50); // not stretched to a row height
 
-  // Open a card and come back: its color menu must not end up under the cards after it
+  /* Not stretched to a row height */
+  expect(await h("Long")).toBeGreaterThan((await h("Short")) + 50);
+
+  /* Open a card and come back: its color menu must not end up under the cards after it */
   await card(page, "Short").hover();
   await card(page, "Short").locator(".card-title").click();
   await expect(editor(page)).toContainText("Short");
@@ -304,7 +337,8 @@ test("57. 200 knots on a phone: cards never pile up (virtualized masonry)", asyn
 test("58. at most 20 opened knots stay decrypted in memory; the oldest is fetched again", async ({ page, api }) => {
   await page.goto("/home");
   const key = await clientMasterKey(page);
-  // Real knots (encrypted like the app does), straight into the mock
+
+  /* Real knots (encrypted like the app does), straight into the mock */
   const sodium = (await import("libsodium-wrappers-sumo")).default;
   await sodium.ready;
   const b64 = (b: Uint8Array) => sodium.to_base64(b, sodium.base64_variants.ORIGINAL);
@@ -326,8 +360,11 @@ test("58. at most 20 opened knots stay decrypted in memory; the oldest is fetche
     });
   }
   await page.goto("/knots");
-  await expect(page.locator("[data-empty-index]")).toBeVisible(); // the first sync is done (it drops cached knots)
-  // Open (prefetch) all 21 through the app's store
+
+  /* The first sync is done (it drops cached knots) */
+  await expect(page.locator("[data-empty-index]")).toBeVisible();
+
+  /* Open (prefetch) all 21 through the app's store */
   const prefetch = (ids: string[]) =>
     page.evaluate(async (list) => {
       const mod = (await import(/* @vite-ignore */ "/src/stores/knots.ts" as string)) as {
@@ -339,9 +376,13 @@ test("58. at most 20 opened knots stay decrypted in memory; the oldest is fetche
   expect(api.find("GET", /^\/knot\/p\d+$/)).toHaveLength(21);
 
   api.reset();
-  await prefetch(["p20", "p1"]); // still cached: no request
+
+  /* Still cached: no request */
+  await prefetch(["p20", "p1"]);
   expect(api.find("GET", /^\/knot\/p\d+$/)).toHaveLength(0);
-  await prefetch(["p0"]); // the oldest was dropped: fetched again
+
+  /* The oldest was dropped: fetched again */
+  await prefetch(["p0"]);
   expect(api.summary()).toContain("GET /knot/p0");
 });
 
@@ -352,23 +393,29 @@ test("93. a change the server refuses shows a toast, and the card goes back", as
   await card(page, "Alpha").getByTitle("Pin").click();
   const toast = page.locator("[data-toast]");
   await expect(toast).toHaveText("Couldn't save that change. It slipped loose.");
-  await expect(page.locator("section")).toHaveCount(1); // no Pinned section: the pin was undone
+
+  /* No Pinned section: the pin was undone */
+  await expect(page.locator("section")).toHaveCount(1);
   await toast.click();
   await expect(toast).toHaveCount(0);
 });
 
 test("94. arrow keys move between cards by where they are on screen", async ({ page, api }) => {
-  await page.setViewportSize({ width: 1400, height: 900 }); // several columns
+  /* Several columns */
+  await page.setViewportSize({ width: 1400, height: 900 });
   await seed(page, api, ["A", "B", "C", "D", "E", "F"]);
   const link = (title: string) => card(page, title).locator("[data-knot-link]");
   const focused = () => page.evaluate(() => document.activeElement?.querySelector(".card-title")?.textContent);
-  // Newest first: F E D C B A, one per column on the first row
+
+  /* Newest first: F E D C B A, one per column on the first row */
   await link("F").focus();
   await page.keyboard.press("ArrowRight");
   expect(await focused()).toBe("E");
   await page.keyboard.press("ArrowLeft");
   expect(await focused()).toBe("F");
-  await page.keyboard.press("ArrowLeft"); // nothing there: stays
+
+  /* Nothing there: stays */
+  await page.keyboard.press("ArrowLeft");
   expect(await focused()).toBe("F");
   await page.keyboard.press("Enter");
   await expect(editor(page)).toContainText("F");
@@ -382,13 +429,14 @@ test("103. a new account's empty index offers example knots; home leads to the k
   await empty.getByRole("button", { name: "Add example knots" }).click();
   await expect(page.locator(".card")).toHaveCount(4);
   await expect(empty).toHaveCount(0);
-  // The first one pinned, all with the example label and category
+
+  /* The first one pinned, all with the example label and category */
   await expect(page.locator("section").first().locator(".card-title")).toHaveText(["Welcome to ForgetMeKnot"]);
   await expect(page.locator(".card [data-category]").first()).toHaveText("Getting started");
   await expect(page.locator(".card", { hasText: "Fold it away" }).locator(".knot-chip")).toHaveText(["Example"]);
   expect(api.knots.size).toBe(4);
 
-  // Every feature they show renders in the editor
+  /* Every feature they show renders in the editor */
   await card(page, "Fold it away").locator(".card-title").click();
   await expect(editor(page).locator("[data-type=details]")).toHaveCount(1);
   await page.goto("/knots");
@@ -410,13 +458,14 @@ test("146. a card shows a YouTube embed as a badge, on a line of its own", async
   await page.goto("/knots");
   const preview = card(page, "Movie night").locator(".knot-preview");
   await expect(preview.locator("[data-youtube]")).toHaveText("YouTube");
-  // Alone on its line
+
+  /* Alone on its line */
   await expect(preview.locator("p", { has: page.locator("[data-youtube]") })).toHaveText("YouTube");
   await expect(preview.locator("p").nth(1)).toHaveText(/^Some caption/);
   await expect(preview).not.toContainText(":::");
   await card(page, "Movie night").screenshot({ path: "test-results/youtube-card.png" });
 
-  // After a table: below it, not a row of it
+  /* After a table: below it, not a row of it */
   await page.goto("/editor");
   await page.getByRole("tab", { name: "Plain" }).click();
   await page.locator(".cm-content").click();
@@ -451,7 +500,9 @@ test("148. a card shows a collapsible section as a heading and an indented block
   const fold = preview.locator("[data-fold]");
   await expect(fold.locator("[data-youtube]")).toBeVisible();
   await expect(fold).toContainText("The laundromat one.");
-  await expect(preview.locator("[data-fold] + p")).toHaveText("After the fold"); // after the section
+
+  /* After the section */
+  await expect(preview.locator("[data-fold] + p")).toHaveText("After the fold");
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.vt)).toBeUndefined();
   await card(page, "Folded away").screenshot({ path: "test-results/fold-card.png" });
 });

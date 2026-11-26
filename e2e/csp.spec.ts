@@ -4,8 +4,8 @@ import { testImage } from "./test-images";
 
 test("131. the Content Security Policy is enforced, and nothing the app does breaks it", async ({ page, api }) => {
   test.setTimeout(120_000);
-  // Every violation in the app's own page (an iframe's are its own: DevTools tries one in
-  // development, see vite.config.ts)
+
+  /* Violations in the app's own page only (DevTools tries an iframe in development) */
   const violations: string[] = [];
   await page.exposeFunction("__cspViolation", (v: string) => violations.push(v));
   await page.addInitScript(() =>
@@ -16,18 +16,21 @@ test("131. the Content Security Policy is enforced, and nothing the app does bre
     ),
   );
 
-  // Enforced, not only reported
+  /* Enforced, not only reported */
   const res = await page.goto("/home");
   expect(res!.headers()["content-security-policy"]).toContain("script-src 'self' 'wasm-unsafe-eval'");
   expect(res!.headers()["content-security-policy-report-only"]).toBeUndefined();
 
-  // The index, its views and the search
+  /* The index, its views and the search */
   await seed(page, api, [{ title: "Groceries", color: "warning", tags: ["food"], labels: ["l1"], category: "c2" }]);
   for (const view of ["/knots?archive=1", "/knots?trash=1", "/knots"]) await page.goto(view);
   await page.locator("[data-knot-search] input").first().fill("gro");
 
-  // The editor with every feature: math, code, a table, a task, a YouTube embed, an image from
-  // the web and an encrypted one, Plain mode and the Visualizer
+  /**
+   * The editor with every feature:
+   * math, code, a table, a task, a YouTube embed, a web image and an encrypted one,
+   * Plain mode, and the Visualizer
+   */
   await page.goto("/editor/k1");
   await page.getByRole("tab", { name: "Plain" }).click();
   await page.locator(".cm-content").click();
@@ -51,7 +54,7 @@ test("131. the Content Security Policy is enforced, and nothing the app does bre
   await expect(page.locator("[data-session]").first()).toBeVisible();
   expect(violations).toEqual([]);
 
-  // An inline script (what an injection would add) is blocked
+  /* An inline script (what an injection would add) is blocked */
   const ran = await page.evaluate(() => {
     const script = document.createElement("script");
     script.textContent = "window.__injected = true";

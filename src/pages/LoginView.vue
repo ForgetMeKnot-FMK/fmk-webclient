@@ -5,28 +5,39 @@ import { login as fmkLogin, type AuthStep } from "@/lib/FMK/api";
 import { useOutboxStore } from "@/stores/outbox";
 import { useSessionStore } from "@/stores/session";
 import type { LoginError } from "@/types/globals";
-import sodium from "libsodium-wrappers-sumo";
 import { useOnline } from "@vueuse/core";
+import sodium from "libsodium-wrappers-sumo";
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 const session = useSessionStore();
 const route = useRoute();
 const router = useRouter();
-// Filled in when coming from a new registration (?username=)
+
+/* Initial value will be taken from the query param when coming from a new registration */
 const username = ref(typeof route.query.username === "string" ? route.query.username : "");
 const password = ref("");
-// Off by default: the key and the session then end with the browser (see the session store).
-// On in the installed app: its windows close and open like an app's, and without it the user
-// would log in every time
+
+/**
+ * "Remember me" switch in the login form.
+ *
+ * "Off" by default in non-PWA mode. "On" by default in PWA mode.
+ */
 const remember = ref(window.matchMedia("(display-mode: standalone)").matches);
-// Offline, logging in can't work (it needs the server): the page says so
+
+/**
+ * Login disabled in offline mode
+ */
 const online = useOnline();
 
-// The step login is on, while it runs (AuthProgress); null when idle
+/**
+ * Currently running login step, `null` when idle (see `AuthProgress`)
+ */
 const step = ref<AuthStep | null>(null);
 
-// Why the last attempt failed; null when it didn't
+/**
+ * Error thrown when a login attempt fails, `null` when it didn't
+ */
 const error = ref<LoginError["message"] | null>(null);
 
 async function login() {
@@ -38,8 +49,11 @@ async function login() {
       (s) => (step.value = s),
       remember.value,
     );
-    // A key left from an expired session: the same user keeps their data and waiting changes,
-    // anyone else starts clean (each user has their own master key)
+
+    /**
+     * Leftover key from a previous session, if its a different user, discard and start afresh.
+     * Otherwise, keep the data and pending changes, so that we can continue after the login.
+     */
     const previous = session.masterKey;
     const sameUser = !!previous && sodium.memcmp(previous, fmkSession.master_key);
     if (previous && !sameUser) await clearAccountData();
@@ -71,36 +85,17 @@ async function login() {
         </div>
         <fieldset class="fieldset" :disabled="!!step">
           <label class="label text-soft" for="username">Username</label>
-          <input
-            id="username"
-            v-model="username"
-            name="username"
-            type="text"
-            class="input validator w-full"
-            placeholder="Username"
-            required
-            minlength="3"
-            maxlength="12"
-            pattern="[A-Za-z][A-Za-z0-9\-]*"
-            title="Only letters, numbers or dash"
-          />
+          <input id="username" v-model="username" name="username" type="text" class="input validator w-full"
+            placeholder="Username" required minlength="3" maxlength="12" pattern="[A-Za-z][A-Za-z0-9\-]*"
+            title="Only letters, numbers or dash" />
           <p class="validator-hint hidden">
             Must be 3 to 12 characters, starting with a letter, containing only letters, numbers or
             dash
           </p>
           <label class="label text-soft" for="password">Password</label>
-          <input
-            id="password"
-            v-model="password"
-            name="password"
-            type="password"
-            class="input validator w-full"
-            placeholder="Password"
-            required
-            minlength="8"
-            pattern="(?=.*\d)(?=.*[a-z]).{8,}"
-            title="At least 8 characters, including a number and a lowercase letter"
-          />
+          <input id="password" v-model="password" name="password" type="password" class="input validator w-full"
+            placeholder="Password" required minlength="8" pattern="(?=.*\d)(?=.*[a-z]).{8,}"
+            title="At least 8 characters, including a number and a lowercase letter" />
           <p class="validator-hint hidden">
             At least 8 characters, including a number and a lowercase letter
           </p>
@@ -109,7 +104,6 @@ async function login() {
             Remember me
           </label>
         </fieldset>
-        <!-- One message for both: it shouldn't tell which usernames exist -->
         <div v-if="error" role="alert" class="alert alert-error text-sm">
           {{
             error === "no connection"

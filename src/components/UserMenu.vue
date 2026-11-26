@@ -6,17 +6,15 @@ import { Icon } from "@iconify/vue/offline";
 import { onMounted, useTemplateRef } from "vue";
 import { useRouter } from "vue-router";
 
-// The app bar's links: on phones they are in this menu (the bar has no room for them)
+/* User avatar menu */
+
 defineProps<{ links: { to: string; label: string }[] }>();
 
 const profile = useProfileStore();
 onMounted(() => profile.load());
 
-// Close the menu (a focus-based dropdown) after picking an entry
 const closeMenu = () => (document.activeElement as HTMLElement | null)?.blur();
 
-// Changes still waiting to be sent are lost on logout (they must not go out under another
-// account): the confirmation says so
 const outbox = useOutboxStore();
 const confirm = useTemplateRef<HTMLDialogElement>("confirm");
 const router = useRouter();
@@ -28,14 +26,8 @@ async function confirmLogout() {
 
 <template>
   <div class="dropdown dropdown-end">
-    <div
-      tabindex="0"
-      role="button"
-      class="btn btn-ghost btn-circle avatar avatar-placeholder"
-      title="Account"
-    >
+    <div tabindex="0" role="button" class="btn btn-ghost btn-circle avatar avatar-placeholder" title="Account">
       <div class="bg-neutral text-neutral-content w-8 rounded-full">
-        <!-- An icon until the profile loads -->
         <span v-if="profile.initials" class="text-xs">{{ profile.initials }}</span>
         <Icon v-else icon="lucide:user" />
       </div>
@@ -48,7 +40,9 @@ async function confirmLogout() {
         </RouterLink>
       </li>
       <li>
-        <RouterLink to="/settings" @click="closeMenu"><Icon icon="lucide:settings" />Settings</RouterLink>
+        <RouterLink to="/settings" @click="closeMenu">
+          <Icon icon="lucide:settings" />Settings
+        </RouterLink>
       </li>
       <li>
         <button class="hover:bg-error hover:text-error-content" @click="closeMenu(), confirm?.showModal()">

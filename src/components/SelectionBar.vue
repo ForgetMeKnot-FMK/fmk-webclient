@@ -23,22 +23,14 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
     </button>
     <span class="flex-1 font-semibold text-soft">{{ count }} selected</span>
 
-    <!-- One knot: its labels, category, tags and details (the Info dialog) -->
-    <button
-      v-if="count === 1"
-      class="btn btn-ghost btn-sm text-soft"
-      title="Ribbons & details"
-      @click="emit('organize')"
-    >
+    <button v-if="count === 1" class="btn btn-ghost btn-sm text-soft" title="Ribbons & details"
+      @click="emit('organize')">
       <Icon icon="lucide:ribbon" />
       <span class="hidden sm:inline">Ribbons</span>
     </button>
 
-    <button
-      class="btn btn-ghost btn-sm text-soft"
-      :title="allPinned ? 'Unpin' : 'Pin'"
-      @click="emit('pin', !allPinned)"
-    >
+    <button class="btn btn-ghost btn-sm text-soft" :title="allPinned ? 'Unpin' : 'Pin'"
+      @click="emit('pin', !allPinned)">
       <Icon :icon="allPinned ? 'lucide:pin-off' : 'lucide:pin'" />
       <span class="hidden sm:inline">{{ allPinned ? "Unpin" : "Pin" }}</span>
     </button>
@@ -51,20 +43,14 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
       <ColorPicker @pick="emit('color', $event)" />
     </div>
 
-    <button
-      class="btn btn-ghost btn-sm text-soft"
-      :title="allArchived ? 'Unarchive' : 'Archive'"
-      @click="emit('archive', !allArchived)"
-    >
+    <button class="btn btn-ghost btn-sm text-soft" :title="allArchived ? 'Unarchive' : 'Archive'"
+      @click="emit('archive', !allArchived)">
       <Icon :icon="allArchived ? 'lucide:archive-restore' : 'lucide:archive'" />
       <span class="hidden sm:inline">{{ allArchived ? "Unarchive" : "Archive" }}</span>
     </button>
 
-    <button
-      class="btn btn-ghost btn-sm text-soft hover:bg-error hover:text-error-content"
-      title="Delete"
-      @click="confirmDialog?.showModal()"
-    >
+    <button class="btn btn-ghost btn-sm text-soft hover:bg-error hover:text-error-content" title="Delete"
+      @click="confirmDialog?.showModal()">
       <Icon icon="lucide:trash-2" />
       <span class="hidden sm:inline">Delete</span>
     </button>
@@ -75,8 +61,8 @@ const confirmDialog = useTemplateRef<HTMLDialogElement>("confirm");
         <p class="py-4">
           {{
             count === 1
-              ? "It goes to the Trash. You can tie it back from there."
-              : "They go to the Trash. You can tie them back from there."
+              ? "It will be untied. You can tie it back from the Trash."
+              : "They will be untied. You can tie them back from the Trash."
           }}
         </p>
         <div class="modal-action">

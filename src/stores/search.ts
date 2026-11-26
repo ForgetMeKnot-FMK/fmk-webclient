@@ -5,9 +5,13 @@ import { computed, ref } from "vue";
 
 const DEBOUNCE_MS = 200;
 
-// The index's search, shared by the search bars and the index. Kept here (not in the index
-// page) so typing only re-renders the search bar: the page, with all its cards, re-renders
-// only when `applied` changes, a moment after typing stops
+/**
+ * Knot search.
+ *
+ * Used by the search bars and the index.
+ * Not included as a part of the index so we can re-render the search bar in isolation.
+ * The input for the search is debounced by 200ms (see `DEBOUNCE_MS`).
+ */
 export const useSearchStore = defineStore("search", () => {
   const search = ref(emptySearch());
   const applied = refDebounced(search, DEBOUNCE_MS);

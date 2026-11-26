@@ -1,23 +1,29 @@
-import { onScopeDispose, ref, watch } from "vue";
+import { onScopeDispose, ref, watch, type Ref } from "vue";
 
-const DELETE_MS = 30; // per character, backspacing (on average)
-const TYPE_MS = 55; // per character, typing (on average)
-const MAX_MS = 700; // per phase: long changes speed up instead of dragging on
+/* Backspace interval */
+const DELETE_MS = 30;
+/* Character addition (typing) interval */
+const TYPE_MS = 55;
+/* For long changes, a max interval */
+const MAX_MS = 700;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const between = (min: number, max: number) => min + Math.random() * (max - min);
 
 /**
- * Random gaps between keystrokes, like a person typing: uneven, and longer after
- * a space or punctuation. Backspacing (`steady`) is more even, like a held key.
- * When the total is over MAX_MS, all gaps shrink to fit.
+ * Adds random gaps between keystroke renders, to simulate natural typing.
+ *
+ * Notes:
+ * + Longer delay after punctuations and spaces
+ * + Backspaces are evenly delayed
+ * + If the total delay is over `MAX_MS`, the delays are reduced to fit
  *
  * @param {string[]} chars The characters to type or delete
  * @param {number} base The average gap, in ms
- * @param {boolean} [steady=false] Even gaps (backspacing)
+ * @param {boolean} [steady=false] Even gaps (e.g. for backspaces)
  * @returns {number[]} One gap per character, in ms
  */
-function keystrokeDelays(chars: string[], base: number, steady = false) {
+function keystrokeDelays(chars: string[], base: number, steady: boolean = false): number[] {
   const delays = chars.map((_, i) => {
     const jitter = steady ? between(0.7, 1.3) : between(0.4, 1.8);
     const wordGap = !steady && i > 0 && /[\s\p{P}]/u.test(chars[i - 1]!) ? 1.6 : 1;
@@ -29,29 +35,39 @@ function keystrokeDelays(chars: string[], base: number, steady = false) {
 }
 
 /**
- * Shows a text as if it were typed: when `source` changes, only the part that
- * differs is backspaced and typed again.
+ * The typewriter text effect.
  *
- * 1. Find the start and the end that the old and new text share. They stay.
- * 2. Backspace the old middle, one character at a time.
- * 3. Type the new middle, one character at a time.
- * 4. A newer change stops the running one. With reduced motion, the new text
- *    shows at once.
+ * It only renders the typewriter effect on the changed part of the `source`.
  *
- * Render it as `before`, then a caret while `typing`, then `after`.
+ * Steps:
+ * 1. Find the matching prefix and suffix of the old and new string.
+ *    These parts are left alone. The remaining part is the "middle".
+ * 2. The old middle part is "backspaced" out.
+ * 3. The new middle part is "typed" in.
+ * 4. If there is a newer change, the running change is stopped.
+ *    In case "reduced motion" is preferred, the new change shows up immediately.
  *
- * Example: "Groceries" to "Grocery list" deletes "ies", then types "y list".
+ * Example:
+ *
+ * If we have the old string "Groceries" renamed to "Grocery list",
+ * It will delete the "ies", then types in "y list" in its place.
  *
  * @param {() => string} source The text to show
  * @returns {{ before: Ref<string>, after: Ref<string>, typing: Ref<boolean> }} The text on
  *   each side of the caret, and whether it is typing
  */
-export function useTypewriter(source: () => string) {
+export function useTypewriter(source: () => string): {
+  before: Ref<string>;
+  after: Ref<string>;
+  typing: Ref<boolean>;
+} {
   const before = ref(source());
   const after = ref("");
   const typing = ref(false);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let run = 0; // a newer change cancels the running animation
+
+  /* Any newer change will cancel the running animation */
+  let run = 0;
 
   watch(source, async (target) => {
     const id = ++run;
@@ -59,7 +75,7 @@ export function useTypewriter(source: () => string) {
       [before.value, after.value, typing.value] = [target, "", false];
       return;
     }
-    // Code points, so emoji and the like aren't split
+    /* We identify code points to not end up splitting emojis */
     const from = Array.from(before.value + after.value);
     const to = Array.from(target);
     let p = 0;
@@ -74,8 +90,9 @@ export function useTypewriter(source: () => string) {
     after.value = from.slice(from.length - s).join("");
     typing.value = true;
 
-    // Backspaced from the end of the removed part, so its delays run in reverse
+    /* Run backspaces from the end of the old middle part */
     const deleteDelays = keystrokeDelays(removed, DELETE_MS, true);
+
     for (let i = removed.length - 1; i >= 0; i--) {
       await sleep(deleteDelays[i]!);
       if (id !== run) return;

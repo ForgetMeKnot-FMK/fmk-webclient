@@ -2,11 +2,15 @@ import { addPath } from "@/composables/useTaxonomy";
 import { DEFAULT_META } from "@/lib/FMK/crypto";
 import { useKnotsStore } from "@/stores/knots";
 import { useUserAttributesStore } from "@/stores/userAttributes";
-import { v4 as uuidv4 } from "uuid"; // crypto.randomUUID is missing on plain-HTTP pages
+/* Note: crypto.randomUUID is missing on plain-HTTP pages */
+import { v4 as uuidv4 } from "uuid";
 
-// Example knots a new account can add from its empty index: each shows a few editor features.
-// Kept few, so the account doesn't feel crowded. All share one label and one category, so
-// they're easy to find and delete
+/**
+ * For fresh accounts, we have the option of creating some example knots.
+ * These serve as some form of onboarding and inform the user about what features exist.
+ * We must not crowd this with a lot of data, nor must we add complex labeling and
+ * categorization. This is so that the user can find and delete these more easily.
+ */
 const LABEL = { name: "Example", color: "accent" };
 const CATEGORY = "Getting started";
 const TAG = "tour";
@@ -17,9 +21,10 @@ const KNOTS: { md: string; pinned?: boolean; color?: string }[] = [
     color: "primary",
     md: `# Welcome to ForgetMeKnot
 
-A note here is a **knot**. Only you can read your knots: they are encrypted on this device before they are saved.
+A note here is a **knot**. Only you can read your knots, i.e. they are encrypted and decrypted on your devices only.
 
-- Drop a knot in a **basket** to keep it with its kind. You can put one basket in another, and nest them as you like: \`Life / Food / Recipes\`. A knot without a basket stays _unsorted_.
+- Drop a knot in a **basket** to organize them into categories. You can put one basket in another, and nest them as you like: \`Life / Food / Recipes\`.
+  If you do not put a knot into any basket, it will go inside  _unsorted_.
 - **Ribbons** can be used to group knots by context. Think of them like _labels_.
 - **Stitches** are like tags you can attach to knots. They're less rigid than ribbons, and useful for searching, like \`#${TAG}\`.
 - Pin and color knots from each card, or hold a card to select several.
@@ -76,17 +81,17 @@ Collapsible sections keep long notes tidy.
 ];
 
 /**
- * Adds the example knots to the account (offered on its empty index).
+ * Adds the example knots to the account (we offer this to a user who has an empty knot index).
  *
+ * Steps:
  * 1. Add the "Example" label and the "Getting started" category to the user
- *    attributes (or find them, if they are there already).
- * 2. Make each knot (`knots.createKnot`), the first one pinned, in this order
- *    from the top.
+ *    attributes (or find them, if they already exist).
+ * 2. Make each knot (`knots.createKnot`), and assign their states (e.g. pin, color, etc.)
  *
- * @returns {Promise<void>} Resolves once they are all made
- * @throws {Error} If saving fails (the knots made so far stay)
+ * @returns {Promise<void>} Resolves once they are all added
+ * @throws {Error} If saving fails (no rollback on changes we already made)
  */
-export async function addStarterKnots() {
+export async function addStarterKnots(): Promise<void> {
   const userAttributes = useUserAttributesStore();
   let labelId = "";
   let categoryId: string | null = null;

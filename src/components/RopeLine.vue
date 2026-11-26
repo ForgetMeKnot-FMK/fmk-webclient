@@ -1,8 +1,7 @@
 <script setup lang="ts">
-// A straight stretch of rope, as a horizontal rule: the loader's thread without a knot
-// (KnotLoader), so it reads as the same rope. Its outline is the text color around it
-// (currentColor), its middle the page background (base-100). See docs/plans/knot-motifs.md
-const ROPE_PX = 4; // the loader's rope at its usual size (24 px tall)
+
+/* Rope width in px */
+const ROPE_PX = 4;
 </script>
 
 <template>

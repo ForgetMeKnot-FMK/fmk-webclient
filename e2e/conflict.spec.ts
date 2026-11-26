@@ -2,15 +2,14 @@ import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { card, editor, expect, newKnot, test } from "./fixtures";
 import type { MockApi } from "./mock-api";
 
-// Another device: its own browser context (its own tabs, storage and locks), the same account
-// and the same mock server
+/* Another device: its own browser context (tabs, storage, locks), on the same account and mock API */
 async function otherDevice(browser: Browser, context: BrowserContext, api: MockApi) {
   const device = await browser.newContext({ storageState: await context.storageState() });
   await api.install(device);
   return device.newPage();
 }
 
-// Types at the end of the knot, and saves now
+/* Types at the end of the knot, and saves now */
 async function edit(page: Page, text: string) {
   await editor(page).locator("p").last().click();
   await page.keyboard.press("End");
@@ -31,7 +30,7 @@ test("104. a knot open in two tabs: the second is read-only until 'Edit here ins
   await expect(locked(tab)).toContainText("open in another tab");
   await expect(editor(tab)).toHaveAttribute("contenteditable", "false");
 
-  // The first tab has an edit not saved yet: taking over saves it first, and shows it here
+  /* The first tab has an edit not saved yet: taking over saves it first, and shows it here */
   await editor(page).locator("p").last().click();
   await page.keyboard.press("End");
   await page.keyboard.type(" first-tab");
@@ -82,7 +81,9 @@ test.describe("106. another device saved first: the editor asks what to keep", (
     const device = await setUp(page, api, context, browser);
     await banner(page).getByRole("button", { name: "Keep mine" }).click();
     await expect(banner(page)).toHaveCount(0);
-    await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(3); // theirs, refused, mine
+
+    /* Theirs, refused, mine */
+    await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(3);
     await device.reload();
     await expect(editor(device)).toContainText("mine");
     await expect(editor(device)).not.toContainText("theirs");
@@ -91,13 +92,12 @@ test.describe("106. another device saved first: the editor asks what to keep", (
   test("Keep both", async ({ page, api, context, browser }) => {
     await setUp(page, api, context, browser);
     await banner(page).getByRole("button", { name: "Keep both" }).click();
-    await expect(editor(page)).toContainText("theirs");
-    await page.goto("/knots");
-    const copy = card(page, "Shared [COPY]");
-    await expect(copy).toBeVisible();
-    await copy.locator(".card-title").click();
+    await expect(page).not.toHaveURL(/\/editor\/k1$/);
     await expect(editor(page).locator("p").first()).toHaveText("Shared [COPY]");
     await expect(editor(page)).toContainText("mine");
+    await page.goto("/knots");
+    await page.locator(".card-title", { hasText: /^Shared$/ }).click();
+    await expect(editor(page)).toContainText("theirs");
   });
 });
 
@@ -110,14 +110,14 @@ test("107. a sync that brings another device's save: opened at once, or asked wh
   await device.goto("/editor/k1");
   const focus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-  // No edits here: the new version just opens
+  /* No edits here: the new version just opens */
   await edit(device, " one");
   await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
   await focus();
   await expect(editor(page)).toContainText("one");
   await expect(banner(page)).toHaveCount(0);
 
-  // Edits here: asked first
+  /* Edits here: asked first */
   await edit(device, " two");
   await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(2);
   await editor(page).locator("p").last().click();
@@ -133,36 +133,45 @@ test("108. an offline edit overtaken by another device is kept as a copy", async
   await expect(editor(page)).toContainText("body");
   const device = await otherDevice(browser, context, api);
 
-  // The other device saves while this one still has the old version open
+  /* The other device saves while this one still has the old version open */
   await device.goto("/editor/k1");
   await edit(device, " theirs");
   await expect.poll(() => api.find("PUT", "/knot/k1").length).toBe(1);
 
-  // Then this device edits offline: the edit waits, based on the old version
+  /* Then this device edits offline: the edit waits, based on the old version */
   api.offline = true;
   await context.setOffline(true);
   await edit(page, " offline");
   await expect(page.getByText("Tied on this device, will sync")).toBeVisible();
 
   api.offline = false;
-  await context.setOffline(false); // the outbox sends the edit: refused, kept as a copy
+
+  /* The outbox sends the edit: it's refused, and kept as a copy */
+  await context.setOffline(false);
   await expect(page.locator("[data-toast]")).toContainText("kept as a copy");
-  await expect(editor(page)).toContainText("theirs"); // this editor opens their version
-  await page.goto("/knots");
-  await card(page, "Shared [COPY]").locator(".card-title").click();
+
+  /* This editor opens the copy */
+  await expect(editor(page).locator("p").first()).toHaveText("Shared [COPY]");
   await expect(editor(page)).toContainText("offline");
+  await page.goto("/knots");
+  await page.locator(".card-title", { hasText: /^Shared$/ }).click();
+  await expect(editor(page)).toContainText("theirs");
 });
 
 test("109. a color changed on the index shows in the editor of another tab, and the other way", async ({ page, api, context }) => {
   await newKnot(page, api, "Shared\nbody");
-  await page.goto("/knots"); // closes the editor there, so the other tab can edit
+
+  /* Closes the editor there, so the other tab can edit */
+  await page.goto("/knots");
   const editorTab = await context.newPage();
-  await editorTab.goto("/editor/k1"); // opened by its URL: no sync yet on this page
+
+  /* Opened by its URL: no sync on this page yet */
+  await editorTab.goto("/editor/k1");
   await expect(editor(editorTab)).toContainText("body");
   const focus = (p: Page) => p.evaluate(() => window.dispatchEvent(new Event("focus")));
   const editorCard = editorTab.locator(".knot-vt.card").first();
 
-  // Index → editor
+  /* Index → editor */
   await card(page, "Shared").hover();
   await card(page, "Shared").getByTitle("Color").click();
   await card(page, "Shared").getByTitle("warning").click();
@@ -170,7 +179,7 @@ test("109. a color changed on the index shows in the editor of another tab, and 
   await focus(editorTab);
   await expect(editorCard).toHaveClass(/bg-warning/);
 
-  // Editor → index; then editing the text doesn't put the old color back
+  /* Editor → index. Editing the text then doesn't bring the old color back */
   await editorTab.getByTitle("Color").click();
   await editorTab.getByTitle("info").click();
   await editor(editorTab).locator("p").last().click();

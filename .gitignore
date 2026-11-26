@@ -47,8 +47,8 @@ e2e/.images/
 test-results/
 playwright-report/
 .gitignore
-# Per-iteration working notes (kept local)
-/docs/iterations
+# Docs and per-iteration working notes (kept local)
+/docs
 
 .env
 # some whitepaper PDFs used during the planning phase of the project
@@ -58,3 +58,7 @@ playwright-report/
 /certs
 # Local files (personal notes, some temp logs, exports, etc.)
 /.ignore
+
+# Markdown files in the project root (kept local), except the README
+/*.md
+!/README.md

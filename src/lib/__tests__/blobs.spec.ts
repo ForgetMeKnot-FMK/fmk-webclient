@@ -1,4 +1,12 @@
-import { blobSha256, decryptBlob, dedupTag, encryptBlob, unwrapBlobKey, wrapBlobKey } from "@/lib/FMK/blobs";
+import {
+  blobSha256,
+  decryptBlob,
+  dedupTag,
+  encryptBlob,
+  encryptedBlobSize,
+  unwrapBlobKey,
+  wrapBlobKey,
+} from "@/lib/FMK/blobs";
 import sodium from "libsodium-wrappers-sumo";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -13,6 +21,7 @@ describe("encryptBlob / decryptBlob", () => {
     const plain = bytes(n);
     const { key, data } = encryptBlob(plain);
     expect(data.length).toBe(24 + n + Math.max(1, Math.ceil(n / 65536)) * 17);
+    expect(encryptedBlobSize(n)).toBe(data.length);
     expect(decryptBlob(data, key)).toEqual(plain);
   });
 
@@ -23,7 +32,9 @@ describe("encryptBlob / decryptBlob", () => {
 
   it("refuses a wrong key, a changed byte, and a cut blob", () => {
     const { key, data } = encryptBlob(bytes(150_000));
-    expect(() => decryptBlob(data, sodium.crypto_secretstream_xchacha20poly1305_keygen())).toThrow();
+    expect(() =>
+      decryptBlob(data, sodium.crypto_secretstream_xchacha20poly1305_keygen()),
+    ).toThrow();
     const changed = data.slice();
     changed[100]! ^= 1;
     expect(() => decryptBlob(changed, key)).toThrow();

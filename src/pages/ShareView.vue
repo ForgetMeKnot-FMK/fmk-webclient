@@ -10,8 +10,8 @@ import { useToastsStore } from "@/stores/toasts";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
-// What another app shared (kept by the service worker, see src/sw.ts): the user picks Edit
-// (a new knot in the editor) or Quick save (a new knot made here, then back to the index)
+/* Share from another app (PWA) */
+
 const router = useRouter();
 const knots = useKnotsStore();
 const toasts = useToastsStore();
@@ -24,7 +24,7 @@ onMounted(async () => {
   loading.value = false;
 });
 
-// Edit: the editor starts the knot with the share (see KnotEditor), and saves it as usual
+/* Start a new editor with the shared content */
 async function edit() {
   if (!share.value) return;
   useNewKnotStore().shared = { markdown: shareMarkdown(share.value), files: share.value.files };
@@ -33,13 +33,13 @@ async function edit() {
 }
 
 /**
- * Quick save: makes the knot without opening it.
+ * Quick save (save without opening the editor).
  *
- * 1. Add each image (`addImage`: resized, encrypted, queued for upload). One that can't be
- *    added shows a toast, and is left out.
- * 2. The knot is the images, then the shared text. The first image's thumbnail is its cover.
- * 3. Make it (`knots.createKnot`: offline, it waits in the outbox), forget the share, and go to
- *    the index.
+ * Steps:
+ * 1. Add each image from the share if they are available
+ * 2. Add the text content from the share.
+ * 3. Create the knot (`knots.createKnot`)
+ * 4. Forget the share, and go back to the index.
  *
  * @returns {Promise<void>} Resolves once saved and on the index
  */
@@ -82,7 +82,7 @@ async function discard() {
         <h2 class="card-title">Shared to FMK</h2>
         <KnotLoader v-if="loading" class="text-base-content" />
         <template v-else-if="share">
-          <div class="flex flex-col gap-1 text-sm break-words">
+          <div class="flex flex-col gap-1 text-sm wrap-break-word">
             <p v-if="share.title" class="font-semibold">{{ share.title }}</p>
             <p v-if="share.text" class="line-clamp-6 whitespace-pre-line">{{ share.text }}</p>
             <p v-if="share.url && !share.text.includes(share.url)" class="truncate text-soft">

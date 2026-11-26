@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import KnotLoader from "@/components/KnotLoader.vue";
 import KnotEditor from "@/components/KnotEditor.vue";
+import KnotLoader from "@/components/KnotLoader.vue";
 import { NotOnDeviceError, useKnotsStore, type OpenedKnot } from "@/stores/knots";
 import { useNewKnotStore } from "@/stores/newKnot";
 import { isLocalId } from "@/stores/outbox";
@@ -11,11 +11,20 @@ const route = useRoute();
 const router = useRouter();
 const knots = useKnotsStore();
 
-// /editor = new knot, /editor/:id = existing knot
+/**
+ * Knot ID from the route params, if available.
+ *
+ * + New blank knot =>  `/editor`
+ * + Existing knot  =>  `/editor/:id`
+ */
 const knotId = computed(() => route.params.id as string | undefined);
 
-// How a new knot starts (?type=checklist, ?type=image with the picked images, or
-// ?type=shared with what another app shared)
+/**
+ * Initial type of a knot. We can get the type from the URL query parameters,
+ * e.g. `?type=checklist`, `?type=image`, etc.
+ *
+ * For shares from another app (PWA), the type is `shared`.
+ */
 type Start =
   | { type: "checklist" }
   | { type: "image"; files: File[] }
@@ -23,7 +32,9 @@ type Start =
 const state = ref<{ markdown: string; initial?: OpenedKnot["initial"]; start?: Start } | null>(
   null,
 );
+
 const newKnot = useNewKnotStore();
+
 function startOf(type: unknown): Start | undefined {
   if (type === "checklist") return { type: "checklist" };
   if (type === "image") {
@@ -35,24 +46,29 @@ function startOf(type: unknown): Start | undefined {
     return share ? { type: "shared", ...share } : undefined;
   }
 }
+
 const error = ref("");
-// Why a knot couldn't open: offline, a knot this device never opened has no copy here
+
 const openError = (e: unknown) =>
   e instanceof NotOnDeviceError
     ? "This knot isn't on this device yet. Open it once you're back online."
     : "Couldn't open this knot.";
 
-// Identifies the mounted editor; only changes when a different knot is opened
+/* Mounted editor ref */
 const editorKey = ref("");
 let newCount = 0;
-// Id of the new knot this editor just created (its URL was swapped to /editor/:id)
+
+/* When changing from `/editor` to `/editor/:id`, this is what will go in the route param */
 let adoptedId: string | undefined;
 
 watch(
   [knotId, () => route.query.type],
   async ([id]) => {
     error.value = "";
-    // Our own /editor → /editor/:id swap: keep the mounted editor (cursor, undo, autosave)
+    /**
+     * If we are making the change from the `/editor` to `editor/:id` in the current editor,
+     * the editor states need to be saved, i.e. the cursor, undo, autosave, etc.
+     */
     if (id && id === adoptedId) return;
     adoptedId = undefined;
     if (!id) {
@@ -61,7 +77,7 @@ watch(
       return;
     }
     editorKey.value = id;
-    // Prefetched: render synchronously, so the card can morph straight into the editor
+
     const hit = knots.cached(id);
     if (hit) {
       state.value = hit;
@@ -69,6 +85,7 @@ watch(
     }
     state.value = null;
     try {
+      /* Prefetch must happen synchronously, card -> editor morph will be buggy otherwise */
       state.value = await knots.prefetch(id);
     } catch (e) {
       console.error(e);
@@ -79,16 +96,17 @@ watch(
 );
 
 /**
- * Opens the knot again, as the server has it now (another tab or device saved
- * it): drop the copy kept in memory, fetch it, and give it a fresh editor.
+ * Reload a knot afresh, from the server.
+ *
+ * It will replace the device copy with the fetched copy, and put it in a fresh editor.
  *
  * @returns {Promise<void>} Resolves once it is open again
  */
-async function reload() {
+async function reload(): Promise<void> {
   const id = knotId.value ?? adoptedId;
   if (!id) return;
   knots.forget(id);
-  state.value = null; // the old editor goes (and lets go of its lock) before the new one comes
+  state.value = null;
   editorKey.value = `${id}-${++newCount}`;
   try {
     state.value = await knots.prefetch(id);
@@ -98,8 +116,16 @@ async function reload() {
   }
 }
 
-// First save of a new knot, or a knot made offline getting its server id: point the URL at it,
-// so reload/back reopen the same knot
+/**
+ * Uses the knot's new server ID as the adopted ID and the route parameter ID.
+ *
+ * After an initial save of a new knot (or an offline-created knot),
+ * on the server, the server ID is received for the first time.
+ *
+ * In this case, the URL will need to point at `/editor/:serverID`.
+ *
+ * @param {string} id The new server-provided ID for a saved knot
+ */
 function onCreated(id: string) {
   if (knotId.value && !isLocalId(knotId.value)) return;
   adoptedId = id;
@@ -114,14 +140,6 @@ function onCreated(id: string) {
   <div v-else-if="!state" class="hero h-full">
     <KnotLoader class="text-base-content" />
   </div>
-  <!-- key: a different knot gets a fresh editor and autosave state -->
-  <KnotEditor
-    v-else
-    :key="editorKey"
-    :initial-markdown="state.markdown"
-    :initial="state.initial"
-    :start="state.start"
-    @created="onCreated"
-    @reload="reload"
-  />
+  <KnotEditor v-else :key="editorKey" :initial-markdown="state.markdown" :initial="state.initial" :start="state.start"
+    @created="onCreated" @reload="reload" />
 </template>

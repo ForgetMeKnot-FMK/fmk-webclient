@@ -2,18 +2,30 @@ import type { KnotAttributesRow, UserAttributesRow } from "@/lib/FMK/crypto";
 import Dexie, { type EntityTable } from "dexie";
 
 /**
- * The index as this device last saw it, kept in IndexedDB (Dexie), so the app can
- * show the cards at once on the next start and then fetch only what changed.
+ **************************************************************************************************
+ ****************************************** Index Cache *******************************************
+ **************************************************************************************************
  *
- * Only server rows are kept, still encrypted under the master key (the same data
- * the server has). It is cleared on logout.
+ * The list of all knots in the index page is the representation of a list of Knot Attributes,
+ * which is referred to as the "index" across this client. This index is cached locally using
+ * IndexedDB, so that it is persistent on the device. Along with this data, the `revision` and
+ * the user attributes are stored in this index cache as well.
  *
- * - `knotAttributes`: one row per knot (the GET /sync rows).
- * - `meta`: `revision` (the GET /sync revision these rows are up to date with)
- *   and `userAttributes` (the user's row, or null).
+ * The index cache stores the data in encrypted form, like how we get it from the server. This
+ * simplifies fetching from the cache, as we have the same format on either cache hit or miss.
+ * The index cache does not deal with decryption. It is simply used to cache the relevant server
+ * responses.
  *
- * Every call ignores storage errors (private windows, blocked storage): then the
- * app just loads everything from the server, as before.
+ * The cache needs to be cleared upon logout.
+ *
+ * Note: This is different from the knot cache.
+ *
+ * What the index cache mainly contains:
+ * + `knotAttributes`, i.e. one row per knot (see the response for GET requests made to `/sync`)
+ * + `meta`, i.e. the user attributes, and `revision` (see `userAttributes.ts` and `sync.ts`)
+ *
+ * If there are any storage errors (private windows, or storage blocked), the calls to the index
+ * cache are simply ignored, and the app loads everything from the server.
  */
 
 type Meta = { key: string; value: unknown };
@@ -28,7 +40,9 @@ class IndexCacheDb extends Dexie {
 }
 const db = new IndexCacheDb();
 
-// What a GET /sync answer looks like, for the parts kept here
+/**
+ * What the response to GET requests made to `/sync` looks like, for the index cache.
+ */
 export type CachedIndex = {
   revision: number;
   knot_attributes: KnotAttributesRow[];
@@ -37,10 +51,10 @@ export type CachedIndex = {
 };
 
 /**
- * Reads the kept index.
+ * Loads the index cache.
  *
- * @returns {Promise<CachedIndex | null>} The kept rows and their revision, or null when
- *   nothing is kept (or storage fails)
+ * @returns {Promise<CachedIndex | null>} The cached rows and their revision, or null when
+ *          nothing has been cached (or when storage fails)
  */
 export async function loadIndexCache(): Promise<CachedIndex | null> {
   try {
@@ -61,12 +75,14 @@ export async function loadIndexCache(): Promise<CachedIndex | null> {
 }
 
 /**
- * Reads only the kept user attributes row (labels, categories, theme), without
- * the knot rows. Used at start, so the theme applies on any page, before the
- * first sync.
+ * Reads only the cached user attributes row (labels, categories, theme), without
+ * the knot rows.
  *
- * @returns {Promise<UserAttributesRow | null>} The row, or null when none is kept (or storage
- *   fails)
+ * This needs to run at the start, so the app-wide configurations, such as the theme,
+ * can apply on any page, before the first sync occurs.
+ *
+ * @returns {Promise<UserAttributesRow | null>} The row, or null when none has been cached
+ *          (or when storage fails)
  */
 export async function loadCachedUserAttributes(): Promise<UserAttributesRow | null> {
   try {
@@ -77,34 +93,39 @@ export async function loadCachedUserAttributes(): Promise<UserAttributesRow | nu
 }
 
 /**
- * Replaces the kept user attributes row, after this device saved a new one, so
- * a restart shows it before the next sync.
+ * Replaces the cached user attributes row, after this device has saved a new one,
+ * so that the UI can immediately show the newer state before the next sync.
+ *
+ * An example of this is when the user updates the theme.
  *
  * @param {UserAttributesRow} row The row as the server now has it
  * @returns {Promise<void>} Resolves when done (storage errors are ignored)
  */
-export async function saveCachedUserAttributes(row: UserAttributesRow) {
+export async function saveCachedUserAttributes(row: UserAttributesRow): Promise<void> {
   try {
     await db.meta.put({ key: "userAttributes", value: row });
   } catch {
-    // Not kept: the next sync brings it
+    /* Storage for the cache is unavailable, needs re-sync */
   }
 }
 
 /**
- * Applies a GET /sync answer to the kept copy, in one transaction.
+ * Applies the GET `/sync` response to the cached copy, in one transaction.
  *
- * 1. A full answer (`since=0`) has every row, so the old rows go first.
- * 2. Changed rows are written, deleted knots removed.
- * 3. The user attributes row is written when the answer has one (a full answer
- *    with none clears it).
- * 4. The answer's revision is stored last.
+ * Steps:
+ * 1. A full sync response (`since=0`) contains every row, so the previous rows need to
+ *    be cleared out first, to make way for a fresh state.
+ * 2. Modified rows are written to the cache, and deleted knots removed from the cache.
+ * 3. The user attributes row is written when the response contains the user attributes row.
+ *    If the full sync response does not contain this row, this row simply does not exist.
+ *    So it must be cleared on the index cache as well.
+ * 4. The `revision` value found in the response is stored last.
  *
- * @param {CachedIndex} res The GET /sync answer
- * @param {boolean} full Whether it is a full answer
- * @returns {Promise<void>} Resolves when done (storage errors are ignored)
+ * @param {CachedIndex} res The response received for the GET request made to `/sync`
+ * @param {boolean} full Whether it is a full sync response
+ * @returns {Promise<void>} Resolves when done (storage errors are ignored here)
  */
-export async function saveIndexCache(res: CachedIndex, full: boolean) {
+export async function saveIndexCache(res: CachedIndex, full: boolean): Promise<void> {
   try {
     await db.transaction("rw", db.knotAttributes, db.meta, async () => {
       if (full) await db.knotAttributes.clear();
@@ -115,22 +136,22 @@ export async function saveIndexCache(res: CachedIndex, full: boolean) {
       await db.meta.put({ key: "revision", value: res.revision });
     });
   } catch {
-    // Not kept: the next start loads everything from the server
+    /* Storage for the cache is unavailable, needs re-sync */
   }
 }
 
 /**
- * Forgets the kept index (on logout).
+ * Clears the index cache (to be used on logout).
  *
  * @returns {Promise<void>} Resolves when done (storage errors are ignored)
  */
-export async function clearIndexCache() {
+export async function clearIndexCache(): Promise<void> {
   try {
     await db.transaction("rw", db.knotAttributes, db.meta, async () => {
       await db.knotAttributes.clear();
       await db.meta.clear();
     });
   } catch {
-    // Nothing kept, or storage is blocked
+    /* Storage is blocked, so there was no cache to clear */
   }
 }

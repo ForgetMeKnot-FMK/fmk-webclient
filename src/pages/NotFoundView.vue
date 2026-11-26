@@ -2,8 +2,6 @@
 import KnotLoader from "@/components/KnotLoader.vue";
 import { useSessionStore } from "@/stores/session";
 
-// An address the app doesn't have: a still knot, and the way back (the knots, or home when
-// logged out). See docs/plans/knot-motifs.md
 const session = useSessionStore();
 </script>
 

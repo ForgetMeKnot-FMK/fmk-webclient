@@ -1,41 +1,91 @@
 import DOMPurify from "dompurify";
 
-// Images before they are encrypted: SVGs cleaned, other images resized and re-encoded
+/**
+ **************************************************************************************************
+ ************************************* Image Pre-processing ***************************************
+ **************************************************************************************************
+ *
+ * Images need to be scaled and cleaned before encryption. Scaling is to normalize the file size
+ * to be within a certain range. Cleaning is specifically for SVG files.
+ *
+ * An SVG file can come with a script. That script will run when we render the SVG using a blob
+ * URL. To prevent this, we can make use of `DOMPurify` to sanitize the SVG, so that we can get
+ * rid of scripts, event listeners, links, etc.
+ *
+ * Image files of other types (including GIFs) are decoded, scaled to be at most 2048 px on the
+ * longer side (see `MAX_SIDE`), then encoded as WebP with 85% quality (see `QUALITY`) on an
+ * HTML5 canvas. If the browser cannot encode WebP, JPEG is used as a fallback.
+ * Re-encoding the image this way will drop all EXIF data from the image.
+ *
+ * Note: For GIFs, we can only render its first frame (may change in a later version).
+ *
+ * After all this pre-processing, if the image still exceeds 9 MiB, the image is refused.
+ */
 
-const MAX_SIDE = 2048; // px, the long side
+/**
+ * Image scaling is done so that the longer side is scaled down to a maximum value.
+ *
+ * The value is currently 2048 px.
+ */
+const MAX_SIDE = 2048;
+
+/**
+ * Image encoding is done with this quality (fractional, 0 to 1) specifier.
+ *
+ * It is currently set to 0.85, i.e. 85% quality.
+ */
 const QUALITY = 0.85;
-// The largest image kept (bytes, before encryption). The server takes 10 MiB encrypted
+
+/**
+ * The largest image size allowed after pre-processing (before encryption).
+ *
+ * The limit is currently set to 9 MiB.
+ */
 export const MAX_IMAGE_BYTES = 9 * 1024 * 1024;
 
-// An image that can't be added; its message is for the user
+/**
+ * Error thrown when the image cannot be added.
+ */
 export class ImageError extends Error {}
 
+/**
+ * The prepared image that we end up with, after the pre-processing is complete.
+ *
+ * Contains the image bytes, as well as the dimensions in pixels.
+ */
 export type PreparedImage = { bytes: Uint8Array; width: number; height: number };
 
 /**
- * Turns a picked file into the image a knot keeps.
+ * Pre-processes an image file into a form that can be put inside a knot.
  *
- * 1. SVGs stay SVGs (`prepareSvg`): cleaned of scripts, never resized.
- * 2. Every other image (GIFs too) is decoded (`createImageBitmap`: off the page's thread),
- *    scaled to at most 2048 px on the long side, and encoded as WebP (quality 0.85) on a
- *    canvas; JPEG where a browser can't encode WebP. Re-encoding drops EXIF data (the
- *    location!). A GIF keeps only its first frame.
- * 3. Too big afterwards (over 9 MiB): refused.
+ * Steps:
+ * 1. For SVGs, we skip the scaling. We only clean and encode it (see `prepareSvg`).
+ *    After cleaning the SVG, we go to step 5.
+ * 2. Every other image (including GIFs) is at first decoded (using `createImageBitmap`).
+ * 3. The image is then scaled down so that its longer side is at most `MAX_SIDE` pixels.
+ * 4. Afterwards, it is re-encoded as WebP (quality specified) on a canvas (see `QUALITY`).
+ *    For browsers with no WebP encoding support, we fallback to using JPEG.
+ * 5. When the above steps are completed, if the pre-processed image we end up with
+ *    exceeds the maximum specified limit, we refuse the image (see `MAX_IMAGE_BYTES`).
  *
- * Example: a 4000 × 3000 phone photo of 4 MB becomes a 2048 × 1536 WebP of about 300 KB.
+ * Note: GIF files will end up with only the first frame as an image for now.
+ * i.e. it will not be rendered/stored as an animated image.
  *
- * @param {File} file The picked, pasted or dropped file
+ * Example: A 4000 × 3000 photo of 4 MB becomes a 2048 × 1536 WebP of about 300 KB.
+ *
+ * @param {File} file The image file, from user input
  * @returns {Promise<PreparedImage>} The bytes, and the size in pixels
- * @throws {ImageError} If it isn't an image the app takes
+ * @throws {ImageError} If it isn't a supported image file, if the image is too big after
+ *                      pre-processing, or if it cannot be read.
  */
 export async function prepareImage(file: File): Promise<PreparedImage> {
   if (file.type === "image/svg+xml") return check(await prepareSvg(file));
-  if (!file.type.startsWith("image/")) throw new ImageError("That isn't an image.");
+  if (!file.type.startsWith("image/")) throw new ImageError("Not an image.");
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new ImageError("That image can't be read.");
+    throw new ImageError("Could not read the image.");
   }
   try {
     const { width, height } = bitmap;
@@ -48,7 +98,7 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
     canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
     const blob =
       (await encode(canvas, "image/webp")) ?? (await encode(canvas, "image/jpeg")) ?? null;
-    if (!blob) throw new ImageError("That image can't be read.");
+    if (!blob) throw new ImageError("Could not read the image.");
     return check({ bytes: await bytesOf(blob), width: w, height: h });
   } finally {
     bitmap.close();
@@ -56,12 +106,27 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
 }
 
 /**
- * An SVG, made safe to keep. SVGs can carry scripts: inside an `<img>` they never run, but
- * opening the image on its own (its `blob:` address in a tab) would run them in the app's
- * page. So it is cleaned (DOMPurify, SVG profile: no scripts, no event handlers, no links
- * out) and kept as text. Its size comes from loading the cleaned SVG as an image.
+ * Cleans the SVG file so that it is safe to use.
  *
- * Example: `<svg onload="alert(1)"><script>…</script><rect/></svg>` keeps only the `<rect/>`.
+ * An SVG file can come with a script. That script will run when we render the SVG using a blob
+ * URL. To prevent this, we can make use of `DOMPurify` to sanitize the SVG, so that we can get
+ * rid of scripts, event listeners, links, etc.
+ *
+ * Steps:
+ * 1. Clean with DOMPurify.
+ * 2. Refuse the image if it does not start with `<svg`. Otherwise we continue.
+ * 3. Load the SVG in an `<img>` tag with its size.
+ *    If there is no size information available, we default to 300 x 150 px.
+ *
+ *
+ * Here, the size of the SVG is the size after cleaning.
+ *
+ * Example:
+ *
+ * + Before cleaning: `<svg onload="alert(1)"><script>…</script><rect/></svg>`
+ * + After cleaning:  `<svg><rect></rect></svg>`
+ *
+ * The `<svg>` tag is kept. If the result does not start with `<svg`, the file is refused.
  *
  * @param {File} file The SVG file
  * @returns {Promise<PreparedImage>} The cleaned SVG, and its size in pixels
@@ -71,7 +136,11 @@ async function prepareSvg(file: File): Promise<PreparedImage> {
   const clean = DOMPurify.sanitize(await file.text(), {
     USE_PROFILES: { svg: true, svgFilters: true },
   });
-  if (!/^\s*<svg[\s>]/i.test(clean)) throw new ImageError("That SVG can't be read.");
+  /**
+   * Unlike what we do in `isSVG`, we do not need to check for an optional
+   * `<?xml ... ?>` here, as DOMPurify will remove it during sanitization
+   */
+  if (!/^\s*<svg[\s>]/i.test(clean)) throw new ImageError("Could not read the SVG.");
   const bytes = new TextEncoder().encode(clean);
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
   try {
@@ -80,31 +149,43 @@ async function prepareSvg(file: File): Promise<PreparedImage> {
     await img.decode();
     return { bytes, width: img.naturalWidth || 300, height: img.naturalHeight || 150 };
   } catch {
-    throw new ImageError("That SVG can't be read.");
+    throw new ImageError("Could not read the SVG.");
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-// A cover's largest size (px): cards are about 240 px wide, twice that for sharp screens
+/**
+ * A knot's cover image width in pixels.
+ */
 const THUMB_WIDTH = 480;
+/**
+ * A knot's cover image height in pixels.
+ */
 const THUMB_HEIGHT = 960;
 
 /**
- * A small WebP of an image, for its knot's card (the cover). SVGs too: drawn on a canvas,
- * so a card never draws a big vector image.
+ * Generates a small WebP version of the image, for the knot cover thumbnail.
  *
- * 1. Load the image (any type, SVG with its type) as an `<img>`.
- * 2. Scale it to at most 480 px wide and 960 px tall (never up).
- * 3. Draw it on a canvas, and encode WebP (JPEG where a browser can't).
+ * Note: This will also re-encode an SVG into a raster image for the thumbnail.
  *
- * Example: a 2048 × 1365 photo gives a 480 × 320 thumbnail of about 30 KB.
+ * Steps:
+ * 1. Load the image as an `<img>`.
+ * 2. Scale it down to at most 480 px wide and 960 px tall.
+ * 3. Draw it on a canvas, and encode WebP (JPEG as a fallback if WebP is not supported).
+ *
+ * Example: A 2048 × 1365 photo will give us a 480 × 320 thumbnail of about 30 KB.
  *
  * @param {Uint8Array} plain The image's bytes (decrypted)
  * @returns {Promise<PreparedImage>} The thumbnail, and its size
  * @throws {ImageError} If the image can't be read
  */
 export async function makeThumbnail(plain: Uint8Array): Promise<PreparedImage> {
+  /**
+   * When making the blob URL for the render, we need to pass in a type as an option in
+   * the constructor, where for SVGs, it needs to be explicitly stated as `image/svg+xml`.
+   * For other image types, it's not necessary to state it explicitly.
+   */
   const type = isSvg(plain) ? "image/svg+xml" : "";
   const url = URL.createObjectURL(new Blob([plain as BlobPart], { type }));
   try {
@@ -119,28 +200,47 @@ export async function makeThumbnail(plain: Uint8Array): Promise<PreparedImage> {
     canvas.height = Math.max(1, Math.round(height * scale));
     canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
     const blob = (await encode(canvas, "image/webp")) ?? (await encode(canvas, "image/jpeg"));
-    if (!blob) throw new ImageError("That image can't be read.");
+    if (!blob) throw new ImageError("Could not read the image.");
     return { bytes: await bytesOf(blob), width: canvas.width, height: canvas.height };
   } catch (e) {
-    throw e instanceof ImageError ? e : new ImageError("That image can't be read.");
+    throw e instanceof ImageError ? e : new ImageError("Could not read the image.");
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-// An image's type from its bytes: SVGs must be served as SVG (browsers sniff the others)
-export const isSvg = (bytes: Uint8Array) =>
+/**
+ * Parses the first 512 bytes of an image and returns whether the bytes are from an SVG file.
+ *
+ * @param {Uint8Array} bytes The image file's bytes
+ * @returns {boolean} Whether the bytes are the starting bytes of an SVG file
+ */
+export const isSvg = (bytes: Uint8Array): boolean =>
   /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(new TextDecoder().decode(bytes.subarray(0, 512)));
 
-// The canvas as an image of this type, or null where the browser can't encode it
-const encode = (canvas: HTMLCanvasElement, type: string) =>
+/**
+ * Encodes the image in the canvas into a WebP blob (or a JPEG blob if WebP is unsupported).
+ *
+ * @param {HTMLCanvasElement} canvas The HTML canvas containing the rendered image
+ * @param {string} type The encoding mimetype to encode the blob in
+ * @returns {Promise<Blob | null>} The encoded blob, or null if the encoding failed
+ */
+const encode = (canvas: HTMLCanvasElement, type: string): Promise<Blob | null> =>
   new Promise<Blob | null>((done) =>
     canvas.toBlob((b) => done(b && b.type === type ? b : null), type, QUALITY),
   );
 
-const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
+/**
+ * Returns the bytes from a file blob.
+ *
+ * @param {Blob} b The file blob
+ * @returns {Promise<Uint8Array>} The bytes from the file blob
+ */
+const bytesOf = async (b: Blob): Promise<Uint8Array> => new Uint8Array(await b.arrayBuffer());
 
 function check(image: PreparedImage) {
-  if (image.bytes.length > MAX_IMAGE_BYTES) throw new ImageError("That image is too big.");
+  if (image.bytes.length > MAX_IMAGE_BYTES) {
+    throw new ImageError("Provided image was too big.");
+  }
   return image;
 }

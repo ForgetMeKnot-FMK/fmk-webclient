@@ -1,7 +1,6 @@
 import { useEventListener } from "@vueuse/core";
 import type { Ref } from "vue";
 
-// Arrow key → the direction it moves in, as [x, y]
 const DIRECTIONS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -12,23 +11,20 @@ const DIRECTIONS: Record<string, [number, number]> = {
 const center = (r: DOMRect) => [r.left + r.width / 2, r.top + r.height / 2] as const;
 
 /**
- * Moves the focus between items with the arrow keys, by where they are on the
- * screen (the masonry has no rows, so the next item in the list isn't
- * always the one below).
+ * Uses keyboard arrow navigation to move focus across knot cards.
  *
- * 1. Only when an item itself has the focus (not a menu or field inside it),
- *    so arrows still work in menus, pickers and editors.
- * 2. Look at the items whose center lies in that direction.
- * 3. Pick the nearest, where being off to the side counts double, so Down
- *    stays in the same column, and Right goes to the next column at about
- *    the same height.
- * 4. Focus it (the browser scrolls it into view). Nothing there: the key does
- *    what it normally does.
+ * How the next/previous card is picked:
+ * 1. Look at the items whose center lies in the given direction.
+ * 2. Pick the nearest item among them.
+ * 4. Focus it, and bring the browser scroll it into view.
+ * 5. In case nothing is in the given direction, we let the event go.
  *
- * Example: in 4 columns, Right on a card in column 1 focuses the card in
- * column 2 whose middle is closest in height.
+ * Example:
  *
- * @param {Readonly<Ref<HTMLElement | null>>} container The element the items are in
+ * If we have 4 columns, pressing "Right" on a card in column 1
+ * will move focus to the card in column 2, whose middle is closest
+ * to the card currently in focus.
+ *
  * @param {string} selector The focusable items (e.g. "[data-knot-link]")
  */
 export function useArrowNavigation(container: Readonly<Ref<HTMLElement | null>>, selector: string) {

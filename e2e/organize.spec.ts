@@ -18,7 +18,8 @@ test("46. cards show the category, tags and label chips (+N after 3)", async ({ 
   const dal = card(page, "Dal");
   await expect(dal.locator("[data-category]")).toHaveText("Life / Food");
   await expect(dal.locator("[data-tags]")).toHaveText("#recipe#food");
-  // By name; an unknown id (a deleted label) is skipped
+
+  /* By name; an unknown id (a deleted label) is skipped */
   await expect(dal.locator("[data-labels] .knot-chip")).toHaveText(["Home", "Ideas", "Urgent", "+1"]);
   await expect(card(page, "Plain").locator("[data-category], [data-tags], [data-labels]")).toHaveCount(0);
   await page.screenshot({ path: "test-results/organize-cards.png" });
@@ -28,23 +29,25 @@ test("47. the card menu changes labels, category and tags; pinning keeps them", 
   await seed(page, api, [{ title: "Dal" }]);
   const m = menu(page, "Dal");
 
-  // Labels: tick one, create one
+  /* Labels: tick one, create one */
   await m.open();
   await m.content.getByRole("button", { name: "Change ribbons" }).click();
-  await m.content.getByRole("checkbox").nth(3).check(); // Work (sorted: Home, Ideas, Urgent, Work)
+
+  /* Work (sorted: Home, Ideas, Urgent, Work) */
+  await m.content.getByRole("checkbox").nth(3).check();
   await m.content.getByPlaceholder("Enter ribbon name").fill("Errands");
   await m.content.getByPlaceholder("Enter ribbon name").press("Enter");
   await expect(card(page, "Dal").locator("[data-labels] .knot-chip")).toHaveText(["Errands", "Work"]);
   await page.screenshot({ path: "test-results/organize-menu.png" });
 
-  // Category: a new nested one
+  /* Category: a new nested one */
   await m.content.getByTitle("Back").click();
   await m.content.getByRole("button", { name: "Change basket" }).click();
   await m.content.getByPlaceholder(/Find or create/).fill("life / dinner");
   await m.content.getByRole("button", { name: /Create/ }).click();
   await expect(card(page, "Dal").locator("[data-category]")).toHaveText("Life / dinner");
 
-  // Tags
+  /* Tags */
   await m.content.getByTitle("Back").click();
   await m.content.getByRole("button", { name: "Edit stitches" }).click();
   await m.content.getByPlaceholder("Add a stitch").fill("#recipe");
@@ -55,7 +58,7 @@ test("47. the card menu changes labels, category and tags; pinning keeps them", 
   expect(Object.values(registry.knots.labels).map((l) => l.name)).toContain("Errands");
   expect(Object.values(registry.knots.categories)).toContainEqual({ name: "dinner", parentId: "c1", order: 1 });
 
-  // Pinning saves all attributes again: nothing is lost
+  /* Pinning saves all attributes again: nothing is lost */
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await card(page, "Dal").hover();
   await card(page, "Dal").locator("[title=Pin]").click();
@@ -89,7 +92,7 @@ test("48. Info shows the details and edits; on phones, the selection bar opens i
   await expect(info).toBeHidden();
   await expect(card(page, "Dal").locator("[data-tags]")).toHaveText("#dinner");
 
-  // Phone: hold to select one knot, then the tags button
+  /* Phone: hold to select one knot, then the tags button */
   await page.setViewportSize({ width: 390, height: 760 });
   await card(page, "Dal").locator(".card-title").click({ modifiers: ["ControlOrMeta"] });
   await page.getByTitle("Ribbons & details").click();
@@ -118,12 +121,16 @@ test("99. the editor shows the knot's category, labels and tags, and its ⋮ men
 
   await page.getByTitle("More").click();
   const content = page.locator("[data-knot-menu]");
-  await expect(content.getByRole("button", { name: "Info" })).toHaveCount(0); // not in the editor
+
+  /* Not in the editor */
+  await expect(content.getByRole("button", { name: "Info" })).toHaveCount(0);
   await content.getByRole("button", { name: "Change ribbons" }).click();
-  await content.getByRole("checkbox").nth(3).check(); // Work
+
+  /* Work */
+  await content.getByRole("checkbox").nth(3).check();
   await expect(line.locator(".knot-chip")).toHaveText(["Home", "Work"]);
 
-  // Saved with the knot (on leaving here)
+  /* Saved with the knot (on leaving here) */
   await page.getByTitle("Close").last().click();
   await expect.poll(() => savedAttrs(api, "k1").labels.sort()).toEqual(["l1", "l2"]);
 });
@@ -134,7 +141,7 @@ test("101. labels and categories can be renamed, recolored, moved and deleted", 
   const nav = page.locator("nav[aria-label=Filters]");
   await nav.getByTitle("Toggle sidebar").click();
 
-  // Labels: rename, a name in use is refused, recolor, delete (asks on the same button)
+  /* Labels: rename, a name in use is refused, recolor, delete (asks on the same button) */
   await nav.getByTitle("Edit ribbons").click();
   const dialog = page.locator("[data-taxonomy-dialog]");
   const row = (name: string) => dialog.locator("[data-row]", { has: page.locator(`input[value="${name}"]`) });
@@ -153,7 +160,7 @@ test("101. labels and categories can be renamed, recolored, moved and deleted", 
   await expect.poll(() => Object.keys(userAttrs(api).knots.labels)).not.toContain("l4");
   await dialog.getByTitle("Close").click();
 
-  // Categories: move Food to the top, rename it, delete Life
+  /* Categories: move Food to the top, rename it, delete Life */
   await nav.getByTitle("Edit baskets").click();
   await row("Food").getByLabel("Inside").selectOption({ label: "Top level" });
   await expect(card(page, "Dal").locator("[data-category]")).toHaveText("Food");

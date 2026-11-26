@@ -1,7 +1,8 @@
 import { editor, expect, newKnot, showMarkdownPreview, test } from "./fixtures";
 
 const cm = (page: import("@playwright/test").Page) => page.locator(".cm-content");
-// Plain mode's text, once it has loaded (it loads the first time it's opened)
+
+/* Plain mode's text, once it has loaded (it loads the first time it's opened) */
 async function plainText(page: import("@playwright/test").Page) {
   await expect(cm(page)).toBeVisible();
   return cm(page).locator(".cm-line").allTextContents().then((l) => l.join("\n"));
@@ -18,7 +19,9 @@ test("2. rich ↔ plain mode stay in sync", async ({ page }) => {
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await expect(cm(page)).toContainText("Hello");
   await page.locator(".cm-content").click();
-  await page.keyboard.press("Escape"); // make sure we're in normal mode
+
+  /* Make sure we're in normal mode */
+  await page.keyboard.press("Escape");
   await page.keyboard.press("G");
   await page.keyboard.press("o");
   await page.keyboard.type("- from plain");
@@ -31,7 +34,9 @@ test("2. rich ↔ plain mode stay in sync", async ({ page }) => {
 test("3. vim a / i / A enter insert mode and append", async ({ page }) => {
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await page.getByRole("button", { name: "Vim" }).click();
-  await page.locator(".cm-line").first().click({ position: { x: 1, y: 5 } }); // focus, cursor at line start
+
+  /* Focus, cursor at line start */
+  await page.locator(".cm-line").first().click({ position: { x: 1, y: 5 } });
   for (const [key, ch] of [["a", "X"], ["i", "Y"], ["A", "Z"]] as const) {
     await page.keyboard.press(key);
     await expect(page.locator(".cm-vim-panel")).toContainText("INSERT");
@@ -39,7 +44,8 @@ test("3. vim a / i / A enter insert mode and append", async ({ page }) => {
     await page.keyboard.press("Escape");
     await expect(page.locator(".cm-vim-panel")).toContainText("NORMAL");
   }
-  // a: after "H"; i: before the cursor; A: end of line
+
+  /* a: after "H"; i: before the cursor; A: end of line */
   await expect(page.locator(".cm-line").first()).toHaveText("HYXelloZ");
   await expect(cm(page)).not.toContainText("\u0000");
 });
@@ -49,7 +55,9 @@ test("4. VS Code ↔ Vim keybindings switch", async ({ page }) => {
   await page.getByRole("button", { name: "VS Code" }).click();
   await expect(page.locator(".cm-vim-panel")).toHaveCount(0);
   await page.locator(".cm-line").first().click();
-  await page.keyboard.press("Alt+ArrowDown"); // move line down
+
+  /* Move line down */
+  await page.keyboard.press("Alt+ArrowDown");
   await expect(page.locator(".cm-line").first()).not.toContainText("Hello");
   await page.getByRole("button", { name: "Vim" }).click();
   await expect(page.locator(".cm-vim-panel")).toBeVisible();
@@ -59,7 +67,9 @@ test("5. split pane divider drags (side by side and stacked)", async ({ page }) 
   await page.getByRole("button", { name: "Preview" }).click();
   const panes = page.locator(".splitpanes__pane");
   await expect(panes).toHaveCount(2);
-  await page.waitForTimeout(300); // let the new pane settle
+
+  /* Let the new pane settle */
+  await page.waitForTimeout(300);
   const drag = async (dx: number, dy: number) => {
     const s = (await page.locator(".splitpanes__splitter").boundingBox())!;
     await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
@@ -83,13 +93,15 @@ test("6. themes restyle the app and split panes", async ({ page }) => {
   const base = () => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--color-base-100"));
   const before = await base();
   for (const theme of ["dracula", "synthwave"]) {
-    // DaisyUI theme controller: checking the radio applies the theme
+    /* DaisyUI theme controller: checking the radio applies the theme */
     await page.locator(`input.theme-controller[value=${theme}]`).evaluate((el) => (el as HTMLInputElement).click());
     await expect.poll(base).not.toBe(before);
     const splitterBg = await page
       .locator(".splitpanes__splitter")
       .evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(splitterBg).toBe("rgba(0, 0, 0, 0)"); // no hardcoded white splitter
+
+    /* No hardcoded white splitter */
+    expect(splitterBg).toBe("rgba(0, 0, 0, 0)");
   }
 });
 
@@ -108,8 +120,12 @@ test.describe("22. visualizer copy", () => {
     await showMarkdownPreview(page);
     await page.getByRole("button", { name: /copy/i }).click();
     const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
-    await expect.poll(clipboard).toContain("Hello"); // copying is async
-    expect(await clipboard()).not.toContain('"type"'); // Markdown, not JSON
+
+    /* Copying is async */
+    await expect.poll(clipboard).toContain("Hello");
+
+    /* Markdown, not JSON */
+    expect(await clipboard()).not.toContain('"type"');
   });
 });
 
@@ -128,7 +144,9 @@ test("30. long knots: header and toolbar stay visible, only the contents scroll"
 
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await page.locator(".cm-content").click();
-  await page.keyboard.press("G"); // vim: last line
+
+  /* Vim: last line */
+  await page.keyboard.press("G");
   await page.waitForTimeout(200);
   expect((await header.boundingBox())!.y).toBe(before[0]);
   await expect(page.locator(".cm-line").last()).toBeInViewport();
@@ -158,7 +176,9 @@ test.describe("40. plain editor keymap: per-device default, remembered once swit
   test("mouse: Vim by default", async ({ page }) => {
     await page.getByRole("tab", { name: /^Plain/ }).click();
     expect(await active(page)).toBe("Vim");
-    await page.getByRole("button", { name: "Vim" }).click(); // re-picking the default stores nothing
+
+    /* Re-picking the default stores nothing */
+    await page.getByRole("button", { name: "Vim" }).click();
     expect(await stored(page)).toBeNull();
 
     await page.getByRole("button", { name: "VS Code" }).click();
@@ -188,16 +208,24 @@ test.describe("40. plain editor keymap: per-device default, remembered once swit
 test("41. the last editor used (rich / plain) is the one knots open in", async ({ page, api }) => {
   const stored = () => page.evaluate(() => localStorage.getItem("preferredEditor"));
   const plain = page.getByRole("tab", { name: /^Plain/ });
-  expect(await stored()).toBeNull(); // rich by default, nothing stored
-  await newKnot(page, api, "Opened in plain\nbody"); // (typed in rich)
+
+  /* Rich by default, nothing stored */
+  expect(await stored()).toBeNull();
+
+  /* Typed in rich */
+  await newKnot(page, api, "Opened in plain\nbody");
 
   await plain.click();
   expect(await stored()).toBe("plain");
   await page.goto("/editor");
-  await expect(plain).toHaveClass(/tab-active/); // a new knot opens in plain
+
+  /* A new knot opens in plain */
+  await expect(plain).toHaveClass(/tab-active/);
   await expect(page.locator(".cm-content")).toBeVisible();
   await page.goto("/editor/k1");
-  await expect(page.locator(".cm-content")).toContainText("Opened in plain"); // so does an existing one
+
+  /* So does an existing one */
+  await expect(page.locator(".cm-content")).toContainText("Opened in plain");
 
   await page.getByRole("tab", { name: /^Rich/ }).click();
   expect(await stored()).toBe("rich");
@@ -211,11 +239,13 @@ test("42. task lists: the checkbox sits on the item's first line and stays click
   await page.keyboard.type("[ ] first item\nsecond item");
   const item = editor(page).locator("li[data-checked]").first();
   const checkbox = item.locator("input[type=checkbox]");
-  // Lined up with a paragraph's start, like any other block
+
+  /* Lined up with a paragraph's start, like any other block */
   const c = (await checkbox.boundingBox())!;
   const p = (await editor(page).locator("p").first().boundingBox())!;
   expect(Math.abs(c.x - p.x)).toBeLessThan(2);
-  // On the same line as its text, not above it
+
+  /* On the same line as its text, not above it */
   const line = (await item.locator("p").boundingBox())!;
   expect(c.y + c.height / 2).toBeGreaterThan(line.y);
   expect(c.y + c.height / 2).toBeLessThan(line.y + line.height);
@@ -230,7 +260,9 @@ test("75. the table menu adds and deletes rows and columns, and the table saves 
   const table = editor(page).locator("table");
   await expect(table.locator("tr")).toHaveCount(3);
   const menu = page.getByTitle("Add row below");
-  await expect(menu).toBeVisible(); // shown while the cursor is in a table
+
+  /* Shown while the cursor is in a table */
+  await expect(menu).toBeVisible();
   await menu.click();
   await expect(table.locator("tr")).toHaveCount(4);
   await page.getByTitle("Add column right").click();
@@ -244,7 +276,7 @@ test("75. the table menu adds and deletes rows and columns, and the table saves 
   await expect.poll(() => api.knots.size).toBe(1);
   await expect.poll(() => page.evaluate(() => (window as unknown as { editor: { getMarkdown(): string } }).editor.getMarkdown())).toMatch(/^\| .* \|\n\| -{3,} \|/m);
 
-  // Outside the table, the menu goes away
+  /* Outside the table, the menu goes away */
   await editor(page).locator("p").first().click();
   await expect(page.getByTitle("Add row below")).toBeHidden();
 });
@@ -262,13 +294,13 @@ test("76. what is written is saved as written: Plain text exactly, and Rich keep
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(() => api.knots.size).toBe(1);
 
-  // Saved exactly as typed (the rich editor would write "-" bullets), also after a mode switch
+  /* Saved exactly as typed, also after a mode switch (Rich would write "-" bullets) */
   await page.getByRole("tab", { name: /^Rich/ }).click();
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await page.reload();
   await expect.poll(() => cm(page).locator(".cm-line").allTextContents().then((l) => l.join("\n"))).toBe(written);
 
-  // An edit in Rich saves the editor's Markdown: every feature is still there
+  /* An edit in Rich saves the editor's Markdown: every feature is still there */
   await page.getByRole("tab", { name: /^Rich/ }).click();
   await editor(page).locator("h1").click();
   await page.keyboard.press("End");
@@ -291,7 +323,9 @@ test("77. the Fold button toggles: a second click removes the section and keeps 
   await fold.click();
   await expect(editor(page).locator("[data-type=details]")).toHaveCount(0);
   await expect(editor(page)).toContainText("Summary");
-  await expect(editor(page)).toContainText("world"); // the folded body is back too
+
+  /* The folded body is back too */
+  await expect(editor(page)).toContainText("world");
 });
 
 test("78. a knot's title is the text of its first line, without any Markdown marks", async ({ page, api }) => {
@@ -310,7 +344,7 @@ test("78. a knot's title is the text of its first line, without any Markdown mar
   ];
   for (const [md, title] of cases) expect(await titleOf(md)).toBe(title);
 
-  // The editor and the card show it
+  /* The editor and the card show it */
   await editor(page).press("ControlOrMeta+a");
   await page.keyboard.type("> Quoted title\n");
   await page.keyboard.press("ControlOrMeta+s");
@@ -326,17 +360,23 @@ test("79. the Table button offers sizes; rows include the heading, and the menu 
   );
   await page.getByRole("button", { name: "Insert 2 × 4 table" }).click();
   const table = editor(page).locator("table");
-  await expect(table.locator("tr")).toHaveCount(2); // the heading and one row
-  await expect(table.locator("th")).toHaveCount(4);
-  await expect(sizes.first()).toBeHidden(); // closed after picking
 
-  // A click elsewhere, or Escape, closes it too
+  /* The heading and one row */
+  await expect(table.locator("tr")).toHaveCount(2);
+  await expect(table.locator("th")).toHaveCount(4);
+
+  /* Closed after picking */
+  await expect(sizes.first()).toBeHidden();
+
+  /* A click elsewhere, or Escape, closes it too */
   await page.getByTitle("Insert table").click();
   await expect(sizes.first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sizes.first()).toBeHidden();
   await page.getByTitle("Insert table").click();
-  await page.mouse.click(1200, 650); // in the editor, away from the menu
+
+  /* In the editor, away from the menu */
+  await page.mouse.click(1200, 650);
   await expect(sizes.first()).toBeHidden();
 });
 
@@ -348,11 +388,11 @@ test("88. single newlines stay line breaks after an edit in Rich, and are saved 
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(written);
 
-  // Shown as two lines in Rich, not "Milk Eggs"
+  /* Shown as two lines in Rich, not "Milk Eggs" */
   await page.getByRole("tab", { name: /^Rich/ }).click();
   await expect(editor(page).locator("p", { hasText: "Milk" }).locator("br")).toHaveCount(1);
 
-  // An edit in Rich keeps them, as plain newlines (not Markdown's "  \n")
+  /* An edit in Rich keeps them, as plain newlines (not Markdown's "  \n") */
   await editor(page).locator("p", { hasText: "Shopping" }).click();
   await page.keyboard.press("End");
   await page.keyboard.type("!");
@@ -378,7 +418,8 @@ test("90. Delete in the editor's ⋮ menu asks first, saves what's typed, delete
   await openDelete();
   await dialog.getByRole("button", { name: "Cut loose" }).click();
   await expect(page).toHaveURL(/\/knots$/);
-  // Typed but not saved yet: saved first, then deleted (nothing is sent to it afterwards)
+
+  /* Typed but not saved yet: saved first, then deleted */
   expect(api.summary().filter((c) => !c.startsWith("GET"))).toEqual(["POST /knot", "POST /knot/k1/attr", "DELETE /knot/k1"]);
   await expect(page.locator(".card")).toHaveCount(0);
   expect(api.trash.has("k1")).toBe(true);
@@ -419,23 +460,26 @@ test("96. Plain reaches Rich a moment after typing, and at once when switching b
   await cm(page).click();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type("\n\nTyped in plain");
-  // Right away: Rich has it (the switch brings it in), not just after the pause
+
+  /* Right away: Rich has it (the switch brings it in), not just after the pause */
   await page.getByRole("tab", { name: /^Rich/ }).click();
   await expect(editor(page)).toContainText("Typed in plain");
 });
 
 test("97. switching modes keeps the cursor's place", async ({ page }) => {
-  // Rich → Plain: the cursor is at the end of "world"
+  /* Rich → Plain: the cursor is at the end of "world" */
   await page.getByRole("tab", { name: /^Plain/ }).click();
   await page.getByRole("button", { name: "VS Code" }).click();
   await page.keyboard.type("!");
   await expect(page.locator(".cm-line").last()).toHaveText("world!");
 
-  // Plain → Rich: after "Hello"
+  /* Plain → Rich: after "Hello" */
   await page.keyboard.press("ControlOrMeta+Home");
   await page.keyboard.press("End");
   await page.getByRole("tab", { name: /^Rich/ }).click();
-  await expect(editor(page)).toBeFocused(); // Tiptap focuses on the next frame
+
+  /* Tiptap focuses on the next frame */
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type("?");
   await expect(editor(page).locator("p").first()).toHaveText("Hello?");
 });
@@ -454,7 +498,8 @@ test("98. an edit in Rich keeps the other blocks as written", async ({ page, api
   await expect.poll(() => api.knots.size).toBe(1);
   await page.getByRole("tab", { name: /^Plain/ }).click();
   const md = await plainText(page);
-  // The editor would write "- star" and "**Bold**": only the edited block takes its form
+
+  /* The editor would write "- star" and "**Bold**": only the edited block takes its form */
   expect(md).toBe("* star\n* list\n\n__Bold__ text\n\nEdit me!");
 });
 
@@ -472,18 +517,22 @@ test.describe("155. touch", () => {
     const arrow = page.locator(".ProseMirror [data-type=details] > button");
     const inside = page.locator(".ProseMirror [data-type=detailsContent]");
     await expect(inside).toBeHidden();
-    // A finger-sized target (it was the arrow's 7 px), level with the summary's line
+
+    /* A finger-sized target, level with the summary's line */
     const box = (await arrow.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(28);
     expect(box.height).toBeGreaterThanOrEqual(28);
-    // Nothing has the focus (as after opening a knot on a phone)
+
+    /* Nothing has the focus (as after opening a knot on a phone) */
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const editorFocused = () => page.evaluate(() => !!document.activeElement?.closest(".ProseMirror"));
 
     await arrow.tap();
     await expect(inside).toBeVisible();
     await expect(inside).toContainText("Hidden inside");
-    await page.waitForTimeout(200); // Tiptap focused a moment later, when it did
+
+    /* Tiptap focused a moment later, when it did */
+    await page.waitForTimeout(200);
     expect(await editorFocused()).toBe(false);
 
     await arrow.tap();

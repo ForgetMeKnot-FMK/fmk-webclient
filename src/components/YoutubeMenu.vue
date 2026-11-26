@@ -7,34 +7,29 @@ import type { Editor } from "@tiptap/vue-3";
 import { BubbleMenu } from "@tiptap/vue-3/menus";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
-// Shown when a YouTube embed is selected (its first click, see KnotYoutube in lib/editor.ts),
-// just above the video and centered on it: one Edit link button, which opens the link field.
-// Enter or the tick changes the video; Escape puts the link back and closes the field
 const props = defineProps<{ editor: Editor }>();
 
 const PLUGIN_KEY = "youtubeMenu";
 const open = ref(false);
 const input = useTemplateRef<HTMLInputElement>("input");
-// The menu went away (another selection): it shows closed next time
+
 const options = { ...bubbleMenuOptions("top"), onHide: () => (open.value = false) };
 
 /**
- * The selected embed's link, in a state; null when no embed is selected.
+ * Gets the selected YT embed's link.
  *
- * `shouldShow` must use the state the menu plugin gives it: the plugin asks while the editor
- * takes a new selection, before Vue's copy of the state (`src`) has followed. With the copy, a
- * click on a line of text right after selecting an embed kept the menu, on that line.
+ * `null` when not selecting a YT embed.
  *
  * @param {EditorState} state The editor's state
- * @returns {string | null} The link, or null
+ * @returns {string | null} The YouTube URL, or null
  */
-const embedSrc = (state: EditorState) => {
+const embedSrc = (state: EditorState): string | null => {
   const sel = state.selection;
   return sel instanceof NodeSelection && sel.node.type.name === "youtube"
     ? String(sel.node.attrs.src ?? "")
     : null;
 };
-// For the template and the field: follows the editor (Vue's copy of its state)
+
 const src = computed(() => embedSrc(props.editor.state));
 const draft = ref("");
 watch(src, (s) => (draft.value = s ?? ""), { immediate: true });
@@ -44,8 +39,7 @@ const valid = computed(() => !!isValidYoutubeUrl(link.value));
 const changed = computed(() => link.value !== src.value);
 
 /**
- * Opens or closes the link field. The menu grows or shrinks, so it is placed again (centered on
- * the video, see `bubbleMenuOptions`). Opened, the field takes the focus.
+ * Opens or closes the link input field on YT embeds.
  *
  * @param {boolean} next Open or closed
  */
@@ -56,7 +50,7 @@ async function setOpen(next: boolean) {
   if (next) input.value?.select();
 }
 
-// The embed shows the new video (the Markdown keeps the link as typed)
+/* Update the YT embed on changing the link */
 function apply() {
   if (!valid.value || !changed.value) return;
   props.editor.chain().focus().updateAttributes("youtube", { src: link.value }).run();
@@ -89,7 +83,10 @@ function cancel() {
         <Icon icon="lucide:pencil" />
       </button>
       <form v-else class="join" @submit.prevent="apply">
-        <label class="input input-sm join-item w-72 max-w-full" :class="{ 'input-error': link && !valid }">
+        <label
+          class="input input-sm join-item w-72 max-w-full"
+          :class="{ 'input-error': link && !valid }"
+        >
           <Icon icon="lucide:youtube" class="shrink-0 opacity-70" />
           <input
             ref="input"

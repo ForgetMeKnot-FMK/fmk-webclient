@@ -4,13 +4,13 @@ import { useNewKnotStore } from "@/stores/newKnot";
 import { Icon } from "@iconify/vue/offline";
 import { useRouter } from "vue-router";
 
-// Desktop's "New knot": a menu of knot types (see docs/plans/knot-types.md). Image is a file
-// picker: the editor opens with the picked images. Paste makes a knot of the clipboard (see
-// usePasteKnot)
+/* New knot creation menu */
+
 const router = useRouter();
 const newKnot = useNewKnotStore();
 const close = () => (document.activeElement as HTMLElement | null)?.blur();
 const { paste } = usePasteKnot();
+
 function pasted() {
   close();
   void paste();
@@ -25,16 +25,20 @@ function picked(e: Event) {
   newKnot.images = files;
   void router.push("/editor?type=image");
 }
+
 </script>
 
 <template>
   <div class="dropdown dropdown-end shrink-0">
     <div tabindex="0" role="button" class="btn btn-sm" data-new-knot-menu>
-      New knot <Icon icon="lucide:chevron-down" />
+      New knot
+      <Icon icon="lucide:chevron-down" />
     </div>
     <ul tabindex="0" class="menu dropdown-content z-30 mt-1 w-44 rounded-box bg-base-100 p-2 shadow-md">
       <li>
-        <RouterLink to="/editor" @click="close"><Icon icon="lucide:type" /> Text</RouterLink>
+        <RouterLink to="/editor" @click="close">
+          <Icon icon="lucide:type" /> Text
+        </RouterLink>
       </li>
       <li>
         <RouterLink to="/editor?type=checklist" @click="close">
@@ -48,7 +52,9 @@ function picked(e: Event) {
         </label>
       </li>
       <li>
-        <button @click="pasted"><Icon icon="lucide:clipboard-paste" /> Paste as knot</button>
+        <button @click="pasted">
+          <Icon icon="lucide:clipboard-paste" /> Paste as knot
+        </button>
       </li>
     </ul>
   </div>

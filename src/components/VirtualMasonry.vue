@@ -3,52 +3,41 @@ import {
   defaultRangeExtractor,
   observeElementOffset,
   useVirtualizer,
+  Virtualizer,
   type PartialKeys,
   type Range,
   type VirtualizerOptions,
 } from "@tanstack/vue-virtual";
 import { useElementSize, useEventListener, useTimeoutFn } from "@vueuse/core";
-import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 import { computed, inject, nextTick, ref, useTemplateRef, watch, type Ref } from "vue";
+import { VueDraggable, type SortableEvent } from "vue-draggable-plus";
 
-/**
- * A Keep-style masonry list that only renders the cards near the screen
- * (@tanstack/vue-virtual, one lane per column). Cards are absolutely placed.
- *
- * 1. The virtualizer puts each card in the shortest column, and keeps the
- *    measured height of each card (by id).
- * 2. Only the cards in view, plus OVERSCAN on each side, are in the page. The
- *    card being dragged always stays, even when scrolled away.
- * 3. The list sits somewhere inside the page's scrolling element (provided as
- *    "knotsScroller"). It reports its own scroll offset: how far its top has
- *    scrolled past the top of the view. So nothing above it has to be tracked.
- * 4. With `dragOptions`, the rendered cards can be dragged (SortableJS starts
- *    the drag). Cards don't move aside during a drag (they are absolutely
- *    placed), and Sortable's own drop index assumes they do, so it isn't used:
- *    the card under the pointer is marked as the `target`, and on drop the
- *    dragged card takes its place in the full list. `reorder` gets that list
- *    and the new index; the cards then glide to their new spots.
- *
- * Example: 200 knots in 4 columns, 900px tall view: about 20 cards are visible,
- * so about 60 are in the page. Scrolling swaps them as it goes.
- */
+/* Knot card index's masonry grid using Tanstack's Virtual */
 const props = defineProps<{
   items: T[];
   columns: number;
   gap: number;
-  cardWidth: number | null; // null: the columns share the width
-  dragOptions?: Record<string, unknown>; // cards can be dragged
+  /* `null` when widths are the same for all columns */
+  cardWidth: number | null;
+  dragOptions?: Record<string, unknown>;
 }>();
+
 const emit = defineEmits<{
   start: [];
-  end: []; // every drag, moved or not
+  end: [];
   reorder: [list: T[], newIndex: number];
 }>();
+
 defineSlots<{ default(props: { item: T; dragging: boolean; target: boolean }): unknown }>();
 
-const OVERSCAN = 20; // cards rendered beyond the view, before and after
-const ESTIMATE = 160; // px, until a card is measured
-const REFLOW_MS = 300; // cards glide to their new columns when the column count changes
+/* Cards loaded above and below the view */
+const OVERSCAN = 20;
+
+/* Card height estimate before measuring */
+const ESTIMATE = 160;
+
+/* Card reposition animation duration when its column changes */
+const REFLOW_MS = 300;
 
 const scroller = inject<Readonly<Ref<HTMLElement | null>>>("knotsScroller", ref(null));
 const root = useTemplateRef<HTMLElement>("root");
@@ -57,19 +46,18 @@ const columnWidth = computed(
   () => props.cardWidth ?? (width.value - props.gap * (props.columns - 1)) / props.columns,
 );
 
-// How far this list's top has scrolled past the top of the view (negative: still below it)
+/* How far the current scroll went above the top. If negative, it means we are still below it */
 const listOffset = () =>
   scroller.value && root.value
     ? scroller.value.getBoundingClientRect().top - root.value.getBoundingClientRect().top
     : 0;
-let reportOffset = () => {};
+
+let reportOffset = () => { };
 
 const draggingId = ref<string | null>(null);
 const targetId = ref<string | null>(null);
 
-// Each card's last measured height, by id. The virtualizer drops its own heights when the column
-// count changes, and the cards don't resize then, so nothing measures them again: without this
-// they would fall back to ESTIMATE and overlap
+/* Measured heights (in px) mapped to knot cards by their ID */
 const heights = new Map<string, number>();
 
 type Options = PartialKeys<
@@ -82,9 +70,21 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     getScrollElement: () => scroller.value,
     getItemKey: (i: number) => props.items[i]!.id,
     estimateSize: (i: number) => heights.get(props.items[i]!.id) ?? ESTIMATE,
-    // Heights come from the ResizeObserver, all at once after layout. Reading each new card's
-    // height as it is added would make the browser restyle the page once per card
-    measureElement: (el, entry, instance) => {
+
+    /**
+     * Measures the height of an element through the ResizeObserver.
+     *
+     * @param {HTMLElement} el The DOM element
+     * @param {ResizeObserverEntry | undefined} entry The ResizeObserver entry
+     * @param {Virtualizer<HTMLElement, HTMLElement>} instance The Virtualizer
+     * @returns {number} T
+     */
+    measureElement: (
+      el: HTMLElement,
+      entry: ResizeObserverEntry | undefined,
+      instance: Virtualizer<HTMLElement, HTMLElement>
+    ): number => {
+
       const key = String(instance.options.getItemKey(instance.indexFromElement(el)));
       const box = entry?.borderBoxSize?.[0];
       const size = box
@@ -97,7 +97,6 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
     lanes: props.columns,
     laneAssignmentMode: "measured",
     gap: props.gap,
-    // The dragged card stays rendered, in its place in the order
     rangeExtractor: (range: Range) => {
       const indexes = defaultRangeExtractor(range);
       const dragged = props.items.findIndex((c) => c.id === draggingId.value);
@@ -113,19 +112,19 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
 );
 const rows = computed(() => virtualizer.value.getVirtualItems());
 
-// A filtered or reordered list: index → column guesses are stale, but heights (by id, kept in
-// `heights`) are not
 watch(
   () => props.items.map((c) => c.id).join(),
   async () => {
     virtualizer.value.measure();
     await nextTick();
-    reportOffset(); // things above may have moved too
+    /* In case things above have moved */
+    reportOffset();
   },
 );
 
-// The rendered cards, in order; SortableJS reorders this list
-const rendered = ref([]) as Ref<T[]>; // (a plain ref<T[]> would unwrap T)
+/* Card list for Sortable */
+const rendered = ref([]) as Ref<T[]>;
+
 watch(rows, (r) => (rendered.value = r.map((row) => props.items[row.index]!)), {
   immediate: true,
 });
@@ -141,6 +140,11 @@ function reflow() {
 }
 watch(() => props.columns, reflow);
 
+/**
+ * Reading each card's height upon addition will make the browser restyle
+ * the page once per card. So we need to measure all the heights at once after
+ * the layout is made.
+ */
 const measure = (el: unknown) => el && virtualizer.value.measureElement(el as HTMLElement);
 
 function onStart(e: SortableEvent) {
@@ -148,8 +152,6 @@ function onStart(e: SortableEvent) {
   emit("start");
 }
 
-// While dragging: the card under the pointer (mouse drags fire dragover, touch drags pointer
-// and touch moves; Sortable's floating copy lets the pointer through)
 useEventListener(
   document,
   ["dragover", "pointermove", "touchmove"],
@@ -166,14 +168,7 @@ useEventListener(
 );
 
 /**
- * Ends a drag. The dragged card takes the target's place: after it when moving
- * down the list, before it when moving up. Either way that is the target's own
- * index in the full list (an array move).
- *
- * Example: in A B C D E, dragging B onto D gives A C D B E.
- *
- * Emits `end` for every drag, and `reorder` with the new list and index when the
- * card moved.
+ * Ends a card drag, will reposition cards to make room, using the `reorder` event.
  */
 function onEnd() {
   const [dragged, target] = [draggingId.value, targetId.value];
@@ -192,34 +187,16 @@ function onEnd() {
 
 <template>
   <div ref="root" class="relative" :style="{ height: `${virtualizer.getTotalSize()}px` }">
-    <VueDraggable
-      v-model="rendered"
-      v-bind="dragOptions"
-      :disabled="!dragOptions"
-      :animation="0"
-      class="absolute inset-0"
-      @start="onStart"
-      @end="onEnd"
-    >
-      <div
-        v-for="row in rows"
-        :key="String(row.key)"
-        :ref="measure"
-        :data-index="row.index"
-        :data-key="row.key"
-        class="absolute"
-        :class="{ 'transition-[top,left] duration-300': reflowing }"
-        :style="{
+    <VueDraggable v-model="rendered" v-bind="dragOptions" :disabled="!dragOptions" :animation="0"
+      class="absolute inset-0" @start="onStart" @end="onEnd">
+      <div v-for="row in rows" :key="String(row.key)" :ref="measure" :data-index="row.index" :data-key="row.key"
+        class="absolute" :class="{ 'transition-[top,left] duration-300': reflowing }" :style="{
           top: `${row.start}px`,
           left: `${row.lane * (columnWidth + gap)}px`,
           width: `${columnWidth}px`,
-        }"
-      >
-        <slot
-          :item="items[row.index]!"
-          :dragging="draggingId === row.key"
-          :target="!!draggingId && targetId === row.key && draggingId !== row.key"
-        />
+        }">
+        <slot :item="items[row.index]!" :dragging="draggingId === row.key"
+          :target="!!draggingId && targetId === row.key && draggingId !== row.key" />
       </div>
     </VueDraggable>
   </div>
